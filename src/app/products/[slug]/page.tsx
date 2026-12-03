@@ -12,10 +12,13 @@ import {
   getCachedStoreProducts,
   getCachedStoreSettings,
 } from "@/lib/cachedStore";
+import { logServerError } from "@/lib/server-log.mjs";
 
 export async function generateStaticParams() {
-  const products = await getCachedStoreProducts();
-  return products.map((product) => ({ slug: product.slug }));
+  const products = await getCachedStoreProducts(false);
+  return products
+    .filter((product) => typeof product.slug === "string" && product.slug.trim().length > 0)
+    .map((product) => ({ slug: product.slug.trim().toLowerCase() }));
 }
 
 function ProductDetailSkeleton() {
@@ -49,10 +52,22 @@ export default function ProductDetailPage({
 
 function safeDecodeSlug(slug: string): string {
   try {
-    return decodeURIComponent(slug).trim();
+    return decodeURIComponent(slug).trim().toLowerCase();
   } catch {
-    return slug.trim();
+    return slug.trim().toLowerCase();
   }
+}
+
+function isValidImageSrc(src: unknown): src is string {
+  if (typeof src !== "string") return false;
+  const trimmed = src.trim();
+  if (!trimmed) return false;
+  return (
+    trimmed.startsWith("/") ||
+    trimmed.startsWith("https://") ||
+    trimmed.startsWith("http://") ||
+    trimmed.startsWith("data:image/")
+  );
 }
 
 async function ProductDetailContent({
@@ -62,6 +77,9 @@ async function ProductDetailContent({
 }) {
   const { slug } = await params;
   const decodedSlug = safeDecodeSlug(slug);
+  if (!decodedSlug) {
+    notFound();
+  }
 
   let product = null;
   let settings = null;
@@ -71,10 +89,13 @@ async function ProductDetailContent({
       getCachedStoreSettings(),
     ]);
   } catch (error) {
-    console.error("Storefront product load error:", error);
+    logServerError("storefront.product.load_failed", error);
   }
 
-  if (!product) {
+  if (!product || !product.id || !product.name || !product.slug) {
+    if (product) {
+      logServerError("storefront.product.invalid_record", new Error("Missing required product fields"));
+    }
     notFound();
   }
 
@@ -83,13 +104,18 @@ async function ProductDetailContent({
     try {
       const parsed = JSON.parse(product.additionalImages);
       if (Array.isArray(parsed)) {
-        additionalImages = parsed.filter((img) => typeof img === "string" && img.trim().length > 0);
+        additionalImages = parsed.filter(isValidImageSrc).map((img) => img.trim());
       }
     } catch {
       additionalImages = [];
     }
   }
-  const allImages = [product.imageUrl, ...additionalImages].filter(Boolean);
+  const primaryImage = isValidImageSrc(product.imageUrl) ? product.imageUrl.trim() : null;
+  const allImages = [primaryImage, ...additionalImages].filter((img): img is string => Boolean(img));
+  const variants = Array.isArray(product.variants) ? product.variants : [];
+  const safeName = product.name.trim();
+  const safeShortDescription = product.shortDescription || "";
+  const safeDescription = product.description || "";
 
   return (
     <div className="container mx-auto px-4 py-2 md:py-4 pb-28 sm:pb-16 min-w-0">
@@ -100,7 +126,7 @@ async function ProductDetailContent({
           <ChevronRight size={13} />
           <Link href="/products" className="hover:text-brand-green">Products</Link>
           <ChevronRight size={13} />
-          <span className="text-brand-green font-medium">{product.name}</span>
+          <span className="text-brand-green font-medium">{safeName}</span>
         </nav>
       </FadeIn>
 
@@ -108,12 +134,12 @@ async function ProductDetailContent({
         {/* Showcase: Product Image Gallery + Yogabar-style Badges */}
         <div className="w-full lg:w-[46%] xl:w-[44%] flex flex-col md:flex-row gap-3 items-start shrink-0">
           <div className="flex-1 w-full min-w-0">
-            <ProductImageGallery images={allImages} productName={product.name} />
+            <ProductImageGallery images={allImages} productName={safeName} />
           </div>
 
           {/* Yogabar-style Vertical Badges Column (Vertically centered with the image) */}
           <div className="w-full md:w-20 lg:w-24 shrink-0 flex flex-col justify-center self-center my-auto">
-            <ProductBadges category={product.category} slug={product.slug} />
+            <ProductBadges category={product.category || ""} slug={product.slug} />
           </div>
         </div>
 
@@ -121,24 +147,24 @@ async function ProductDetailContent({
         <div className="flex-1 flex flex-col pt-0 min-w-0">
           <FadeIn direction="left">
             <h1 className="font-serif text-2xl md:text-3xl lg:text-[32px] text-brand-green mb-1 leading-snug">
-              {product.name}
-              {(product.slug === "premium-raw-phool-makhana" || product.name.toLowerCase().includes("raw phool makhana")) && !product.name.includes("(Fox Nuts)") && (
+              {safeName}
+              {(product.slug === "premium-raw-phool-makhana" || safeName.toLowerCase().includes("raw phool makhana")) && !safeName.includes("(Fox Nuts)") && (
                 <span className="font-serif font-normal text-lg md:text-xl text-brand-green/85 ml-2 inline-block">
                   (Fox Nuts)
                 </span>
               )}
             </h1>
             <p className="text-xs text-brand-charcoal/75 mb-2.5 leading-relaxed">
-              {product.shortDescription}
+              {safeShortDescription}
             </p>
 
-            <AddToCart product={product} variants={product.variants} />
+            <AddToCart product={product} variants={variants} />
 
             <div className="mt-12 space-y-8 border-t border-brand-green-light/20 pt-8">
               <div>
                 <h3 className="font-bold text-lg text-brand-green mb-3">About this product</h3>
-                <p className="opacity-90 leading-relaxed whitespace-pre-wrap">{product.description}</p>
-                <ProductDescriptionGallery images={allImages} productName={product.name} />
+                <p className="opacity-90 leading-relaxed whitespace-pre-wrap">{safeDescription}</p>
+                <ProductDescriptionGallery images={allImages} productName={safeName} />
               </div>
               
               {product.ingredients && (

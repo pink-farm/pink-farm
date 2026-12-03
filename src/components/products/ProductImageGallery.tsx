@@ -10,8 +10,21 @@ interface ProductImageGalleryProps {
   productName: string;
 }
 
+function isValidImageSrc(src: unknown): src is string {
+  if (typeof src !== "string") return false;
+  const trimmed = src.trim();
+  if (!trimmed) return false;
+  return (
+    trimmed.startsWith("/") ||
+    trimmed.startsWith("https://") ||
+    trimmed.startsWith("http://") ||
+    trimmed.startsWith("data:image/")
+  );
+}
+
 export function ProductImageGallery({ images, productName }: ProductImageGalleryProps) {
-  const safeImages = images && images.length > 0 ? images.filter(Boolean) : ["/images/makhana_sig.jpg"];
+  const validImages = Array.isArray(images) ? images.filter(isValidImageSrc).map((img) => img.trim()) : [];
+  const safeImages = validImages.length > 0 ? validImages : ["/images/makhana_sig.jpg"];
   const [currentIndex, setCurrentIndex] = useState(0);
   const [touchStart, setTouchStart] = useState<number | null>(null);
   const thumbnailsRef = useRef<HTMLDivElement>(null);
@@ -150,7 +163,8 @@ export function ProductImageGallery({ images, productName }: ProductImageGallery
  * Scrollable carousel gallery inside Product Description section (Amazon/Flipkart A+ content style)
  */
 export function ProductDescriptionGallery({ images, productName }: ProductImageGalleryProps) {
-  const safeImages = images && images.length > 1 ? images.filter(Boolean) : [];
+  const validImages = Array.isArray(images) ? images.filter(isValidImageSrc).map((img) => img.trim()) : [];
+  const safeImages = validImages.length > 1 ? validImages : [];
   const scrollRef = useRef<HTMLDivElement>(null);
 
   if (safeImages.length <= 1) return null;

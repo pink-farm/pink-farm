@@ -7,14 +7,14 @@ import {
   type SettingsMediaField,
 } from "@/lib/mediaUrl";
 
-export async function getCachedStoreProducts(options?: { includeUnavailable?: boolean }): Promise<StoreProduct[]> {
+export async function getCachedStoreProducts(includeUnavailable: boolean = false): Promise<StoreProduct[]> {
   "use cache";
   cacheTag("store-products");
 
   try {
     const products = await queryDatabase(() =>
       prisma.product.findMany({
-        where: options?.includeUnavailable ? undefined : { isAvailable: true },
+        where: includeUnavailable ? undefined : { isAvailable: true },
         orderBy: [{ isFeatured: "desc" }, { createdAt: "asc" }],
         include: { variants: true },
       }),
@@ -29,17 +29,26 @@ export async function getCachedStoreProducts(options?: { includeUnavailable?: bo
   }
 
   cacheLife("hours");
-  return FALLBACK_PRODUCTS.map(serializeStoreProductMedia);
+  const fallback = includeUnavailable
+    ? FALLBACK_PRODUCTS
+    : FALLBACK_PRODUCTS.filter((p) => p.isAvailable !== false);
+  return fallback.map(serializeStoreProductMedia);
 }
 
 export async function getCachedStoreProductBySlug(slug: string): Promise<StoreProduct | null> {
   "use cache";
-  cacheTag("store-products", `product-${slug}`);
+  const normalizedSlug = typeof slug === "string" ? slug.trim().toLowerCase() : "";
+  if (!normalizedSlug) {
+    cacheLife("minutes");
+    return null;
+  }
+
+  cacheTag("store-products", `product-${normalizedSlug}`);
 
   try {
     const product = await queryDatabase(() =>
       prisma.product.findUnique({
-        where: { slug },
+        where: { slug: normalizedSlug },
         include: { variants: true },
       }),
     );
@@ -50,11 +59,11 @@ export async function getCachedStoreProductBySlug(slug: string): Promise<StorePr
     }
   } catch {
     cacheLife("hours");
-    const fallback = FALLBACK_PRODUCTS.find((p) => p.slug === slug);
+    const fallback = FALLBACK_PRODUCTS.find((p) => p.slug === normalizedSlug);
     return fallback ? serializeStoreProductMedia(fallback) : null;
   }
 
-  const fallback = FALLBACK_PRODUCTS.find((p) => p.slug === slug);
+  const fallback = FALLBACK_PRODUCTS.find((p) => p.slug === normalizedSlug);
   return fallback ? serializeStoreProductMedia(fallback) : null;
 }
 

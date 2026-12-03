@@ -6,7 +6,7 @@ import { getCachedStoreProducts, getCachedStoreSettings } from "@/lib/cachedStor
 import { pickComboProductData, pickProductCardData } from "@/lib/mediaUrl";
 
 export default async function ProductsPage() {
-  const [allProducts, settings] = await Promise.all([getCachedStoreProducts({ includeUnavailable: false }), getCachedStoreSettings()]);
+  const [allProducts, settings] = await Promise.all([getCachedStoreProducts(false), getCachedStoreSettings()]);
   const products = allProducts.filter((p) => p.isAvailable !== false);
   const cardProducts = products.map(pickProductCardData);
   const comboProducts = products.map(pickComboProductData);

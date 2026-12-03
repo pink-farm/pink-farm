@@ -91,8 +91,8 @@ export function AddToCart({ product, variants }: { product: Product; variants: V
 
   const highlights: string[] = customHighlights && customHighlights.length > 0 ? customHighlights : defaultHighlights;
 
-  const currentPrice = selectedVariant ? selectedVariant.price : product.basePrice;
-  const currentStock = selectedVariant ? selectedVariant.stockQuantity : product.stockQuantity;
+  const currentPrice = selectedVariant ? (selectedVariant.price ?? 0) : (product.basePrice ?? 0);
+  const currentStock = selectedVariant ? (selectedVariant.stockQuantity ?? 0) : (product.stockQuantity ?? 0);
   const maxQty = 10;
   
   const isOutOfStock = !product.isAvailable || (selectedVariant && !selectedVariant.isAvailable) || currentStock <= 0;
