@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import type { StoreProduct } from "@/lib/defaultProducts";
+import { normalizeImageUrl } from "@/lib/imageUrl.mjs";
 
 export const SETTINGS_MEDIA_FIELDS = [
   "heroMainImage",
@@ -58,23 +59,34 @@ export function serializeStoreProductMedia(product: StoreProduct): StoreProduct 
   const isMainDataUri = rawMain.startsWith("data:");
   const mainUrl = isMainDataUri
     ? `/api/media/product/${product.id}/main/${getMediaHash(rawMain)}`
-    : rawMain;
+    : normalizeImageUrl(rawMain);
 
   let nextAdditionalImages = product.additionalImages;
-  if (product.additionalImages && product.additionalImages.includes("data:")) {
+  if (product.additionalImages) {
     try {
       const parsed = JSON.parse(product.additionalImages);
       if (Array.isArray(parsed)) {
+        let arrayChanged = false;
         const mapped = parsed.map((entry, idx) => {
-          if (typeof entry !== "string" || !entry.startsWith("data:")) {
+          if (typeof entry !== "string") {
             return entry;
           }
-          if (isMainDataUri && entry === rawMain) {
-            return mainUrl;
+          if (entry.startsWith("data:")) {
+            arrayChanged = true;
+            if (isMainDataUri && entry === rawMain) {
+              return mainUrl;
+            }
+            return `/api/media/product/${product.id}/images/${idx}/${getMediaHash(entry)}`;
           }
-          return `/api/media/product/${product.id}/images/${idx}/${getMediaHash(entry)}`;
+          const normalizedEntry = normalizeImageUrl(entry);
+          if (normalizedEntry !== entry) {
+            arrayChanged = true;
+          }
+          return normalizedEntry;
         });
-        nextAdditionalImages = JSON.stringify(mapped);
+        if (arrayChanged) {
+          nextAdditionalImages = JSON.stringify(mapped);
+        }
       }
     } catch {
       // Keep original value if additionalImages is not valid JSON
@@ -98,9 +110,17 @@ export function serializeStoreSettingsMedia<T extends Record<string, unknown>>(s
 
   for (const field of SETTINGS_MEDIA_FIELDS) {
     const rawVal = next[field];
-    if (typeof rawVal === "string" && rawVal.startsWith("data:")) {
+    if (typeof rawVal !== "string") continue;
+
+    if (rawVal.startsWith("data:")) {
       next[field] = `/api/media/settings/${field}/${getMediaHash(rawVal)}`;
       changed = true;
+    } else {
+      const normalized = normalizeImageUrl(rawVal);
+      if (normalized !== rawVal) {
+        next[field] = normalized;
+        changed = true;
+      }
     }
   }
 

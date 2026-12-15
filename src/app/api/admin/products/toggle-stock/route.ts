@@ -21,10 +21,10 @@ export async function POST(request: Request) {
       );
     }
 
-    // Resilient lookup: check by exact id, or by slug/sku if fallback id was passed
-    let target = await prisma.product.findUnique({
-      where: { id: productId },
-    });
+    // Resilient lookup: check by exact ObjectId, or by slug/sku if fallback id was passed
+    let target = /^[0-9a-fA-F]{24}$/.test(productId)
+      ? await prisma.product.findUnique({ where: { id: productId } })
+      : null;
 
     if (!target) {
       target = await prisma.product.findFirst({

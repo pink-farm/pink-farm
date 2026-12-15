@@ -22,8 +22,9 @@ const nextConfig: NextConfig = {
   },
 
   images: {
-    formats: ["image/webp"],
+    formats: ["image/avif", "image/webp"],
     qualities: [75, 100],
+    minimumCacheTTL: 2678400,
   },
 
   async headers() {
@@ -42,6 +43,11 @@ const nextConfig: NextConfig = {
       ],
     }, {
       source: "/images/:path*",
+      headers: [
+        { key: "Cache-Control", value: "public, max-age=31536000, immutable" },
+      ],
+    }, {
+      source: "/:asset(lotus-.*\\.png|favicon.*|icon-.*\\.png|apple-touch-icon\\.png|android-chrome-.*\\.png|web-app-manifest-.*\\.png)",
       headers: [
         { key: "Cache-Control", value: "public, max-age=31536000, immutable" },
       ],

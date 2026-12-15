@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
+import { getSafeImageSrc, shouldUnoptimizeImage } from "@/lib/imageUrl.mjs";
 import {
   LayoutGrid,
   Plus,
@@ -876,14 +877,19 @@ export function AdminCategoriesClient({
                                 >
                                   <div className="w-12 h-12 rounded-lg bg-gray-50 relative overflow-hidden shrink-0 border border-gray-100">
                                     {p.imageUrl ? (
-                                      <Image
-                                        src={p.imageUrl}
-                                        alt={p.name}
-                                        fill
-                                        sizes="48px"
-                                        className="object-cover"
-                                        unoptimized={Boolean(p.imageUrl?.startsWith("data:") || p.imageUrl?.startsWith("/api/media/"))}
-                                      />
+                                      (() => {
+                                        const resolvedSrc = getSafeImageSrc(p.imageUrl);
+                                        return (
+                                          <Image
+                                            src={resolvedSrc}
+                                            alt={p.name}
+                                            fill
+                                            sizes="48px"
+                                            className="object-cover"
+                                            unoptimized={shouldUnoptimizeImage(resolvedSrc)}
+                                          />
+                                        );
+                                      })()
                                     ) : (
                                       <div className="w-full h-full flex items-center justify-center text-gray-300">
                                         <Package size={18} />

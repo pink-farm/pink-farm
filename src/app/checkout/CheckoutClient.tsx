@@ -7,7 +7,7 @@ import * as z from "zod";
 import { useCartStore } from "@/store/cartStore";
 import { useSettingsStore } from "@/store/settingsStore";
 import { Button } from "@/components/ui/Button";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { formatPrice } from "@/lib/utils";
 import { 
   Sparkles, 
@@ -25,7 +25,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { SurpriseGiftCheckoutRow } from "@/components/checkout/CuteSurpriseGift";
-import { useCustomerStore, type CustomerAddress } from "@/store/customerStore";
+import { useCustomerStore } from "@/store/customerStore";
 import { MakhanaLoader } from "@/components/ui/MakhanaLoader";
 import { CouponCodeSection } from "@/components/checkout/CouponCodeSection";
 import { useHydrated } from "@/lib/use-hydrated";
@@ -125,8 +125,13 @@ export function CheckoutClient() {
   const { items, clearCart } = useCartStore();
   const appliedCoupon = useCartStore((state) => state.appliedCoupon);
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const urlError = searchParams?.get("error")?.trim() || "";
   const isLoggedIn = useCustomerStore((state) => state.isLoggedIn);
   const profile = useCustomerStore((state) => state.profile);
+  const addresses = useCustomerStore((state) => state.addresses);
+  const hydrateCustomer = useCustomerStore((state) => state.hydrateCustomer);
+  const logoutCustomer = useCustomerStore((state) => state.logoutCustomer);
   const deliveryFeeSetting = useSettingsStore((state) => state.deliveryFee);
   const freeDeliveryThreshold = useSettingsStore((state) => state.freeDeliveryThreshold);
   const isAcceptingOrders = useSettingsStore((state) => state.isAcceptingOrders);
@@ -154,7 +159,7 @@ export function CheckoutClient() {
     setValue,
     reset,
     control,
-    formState: { errors },
+    formState: { errors, isDirty },
   } = useForm<CheckoutFormValues>({
     resolver: zodResolver(checkoutSchema),
     defaultValues: {
@@ -171,7 +176,7 @@ export function CheckoutClient() {
   const pinCodeValue = useWatch({ control, name: "pinCode" });
   const mobileValue = useWatch({ control, name: "mobile" });
 
-  // Load the saved delivery address on mount (strictly for logged-in accounts).
+  // Load the saved delivery address on mount or when logged-in addresses hydrate.
   useEffect(() => {
     /* eslint-disable react-hooks/set-state-in-effect -- restore the user's saved local address into the form after hydration */
     try {
@@ -181,52 +186,80 @@ export function CheckoutClient() {
       // STRICT GUEST PRIVACY: If user is not logged in (guest), NEVER load or autofill any address.
       if (!isLoggedIn) {
         setHasLoadedSavedAddress(false);
-        reset({
-          fullName: "",
-          mobile: "",
-          addressLine1: "",
-          addressLine2: "",
-          city: "",
-          state: "",
-          pinCode: "",
-        });
+        if (!isDirty) {
+          reset({
+            fullName: "",
+            mobile: "",
+            addressLine1: "",
+            addressLine2: "",
+            city: "",
+            state: "",
+            pinCode: "",
+          });
+        }
         return;
       }
 
-      // Auto-fill strictly from logged-in customer's saved address
-      const custStoreStr = localStorage.getItem("pinkfarm_customer_store_v2");
-      if (custStoreStr) {
-        const parsedStore = JSON.parse(custStoreStr) as { state?: { isLoggedIn?: boolean; addresses?: CustomerAddress[]; profile?: { phone?: string; name?: string } } };
-        if (!parsedStore.state?.isLoggedIn) {
-          setHasLoadedSavedAddress(false);
-          return;
-        }
-        const addresses = parsedStore.state?.addresses || [];
-        const defaultAddr = addresses.find((a) => a.isDefault) || addresses[0];
-        if (defaultAddr && defaultAddr.fullName && defaultAddr.addressLine1) {
-          const rawPhone = (defaultAddr.phone || parsedStore.state?.profile?.phone || "").replace(/[^0-9]/g, "");
-          reset({
-            fullName: defaultAddr.fullName || parsedStore.state?.profile?.name || "",
-            mobile: rawPhone.length > 10 ? rawPhone.slice(-10) : rawPhone,
-            addressLine1: defaultAddr.addressLine1 || "",
-            addressLine2: defaultAddr.addressLine2 || "",
-            city: defaultAddr.city || "",
-            state: defaultAddr.state || "",
-            pinCode: defaultAddr.pinCode || "",
-          });
-          setHasLoadedSavedAddress(true);
-        }
+      if (isDirty) return;
+
+      const defaultAddr = addresses.find((a) => a.isDefault) || addresses[0];
+      if (defaultAddr && defaultAddr.fullName && defaultAddr.addressLine1) {
+        const rawPhone = (defaultAddr.phone || profile?.phone || "").replace(/[^0-9]/g, "");
+        reset({
+          fullName: defaultAddr.fullName || profile?.name || "",
+          mobile: rawPhone.length > 10 ? rawPhone.slice(-10) : rawPhone,
+          addressLine1: defaultAddr.addressLine1 || "",
+          addressLine2: defaultAddr.addressLine2 || "",
+          city: defaultAddr.city || "",
+          state: defaultAddr.state || "",
+          pinCode: defaultAddr.pinCode || "",
+        });
+        setHasLoadedSavedAddress(true);
       }
     } catch {
       // Ignore localStorage errors
     }
     /* eslint-enable react-hooks/set-state-in-effect */
-  }, [reset, isLoggedIn]);
+  }, [reset, isLoggedIn, addresses, profile, isDirty]);
+
+  // Hydrate saved addresses if customer signed in via /login?redirect=/checkout
+  useEffect(() => {
+    if (!mounted || !isLoggedIn || addresses.length > 0) return;
+    let cancelled = false;
+    fetch("/api/customer/profile", { cache: "no-store" })
+      .then(async (res) => {
+        if (cancelled) return;
+        if (res.status === 401) {
+          logoutCustomer();
+          return;
+        }
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled && data?.profile) {
+          hydrateCustomer({
+            profile: data.profile,
+            addresses: Array.isArray(data.addresses) ? data.addresses : [],
+            preferences: data.preferences || {},
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [mounted, isLoggedIn, addresses.length, hydrateCustomer, logoutCustomer]);
 
   // Preload Razorpay checkout script so user clicks trigger payment without network delay
   useEffect(() => {
     void loadRazorpayCheckout().catch(() => {});
   }, []);
+
+  // Redirect empty cart to /cart outside render unless showing a payment error returned from gateway
+  useEffect(() => {
+    if (mounted && items.length === 0 && !isSuccess && !urlError) {
+      router.replace("/cart");
+    }
+  }, [mounted, items.length, isSuccess, urlError, router]);
 
   // Real-time Postal PIN Code lookup for auto-filling City & State
   useEffect(() => {
@@ -340,8 +373,29 @@ export function CheckoutClient() {
   if (!mounted) return null;
 
   if (items.length === 0 && !isSuccess) {
-    router.push("/cart");
-    return null;
+    if (!urlError) return null;
+    return (
+      <div className="max-w-lg mx-auto bg-white rounded-3xl p-6 sm:p-8 border border-red-200 shadow-sm text-center space-y-5 my-8">
+        <div className="w-14 h-14 rounded-2xl bg-red-50 text-red-600 flex items-center justify-center mx-auto border border-red-200">
+          <AlertCircle className="w-7 h-7" />
+        </div>
+        <div className="space-y-2">
+          <h2 className="font-serif text-2xl font-bold text-brand-green">Payment Was Not Completed</h2>
+          <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl p-3">{urlError}</p>
+          <p className="text-xs text-brand-charcoal/70 leading-relaxed">
+            No payment confirmation was received. Please add your items again or return to the store.
+          </p>
+        </div>
+        <div className="flex flex-col sm:flex-row gap-3 pt-2">
+          <Button asChild className="flex-1 bg-brand-green text-white hover:bg-brand-green-light">
+            <Link href="/products">Browse Products</Link>
+          </Button>
+          <Button asChild variant="outline" className="flex-1">
+            <Link href="/cart">View Cart</Link>
+          </Button>
+        </div>
+      </div>
+    );
   }
 
   const subtotal = items.reduce((acc, item) => acc + item.price * item.quantity, 0);
@@ -404,7 +458,7 @@ export function CheckoutClient() {
         }),
       });
 
-      const responseData = await res.json();
+      const responseData = await res.json().catch(() => ({}));
 
       if (!res.ok) {
         console.error("[Checkout Failure]", { status: res.status, error: responseData.error, code: responseData.code });
@@ -437,7 +491,7 @@ export function CheckoutClient() {
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ orderId: responseData.orderId, ...payment }),
             });
-            const verificationData = await verification.json();
+            const verificationData = await verification.json().catch(() => ({}));
             if (!verification.ok || !verificationData.success) {
               throw new Error(verificationData.error || "Payment confirmation is still pending.");
             }
@@ -890,7 +944,7 @@ export function CheckoutClient() {
           
           <div className="space-y-3 mb-4 max-h-60 sm:max-h-72 overflow-y-auto pr-1 min-w-0">
             {items.map(item => (
-              <div key={`${item.id}-${item.variantId}`} className="flex justify-between items-start text-sm py-1 min-w-0">
+              <div key={`${item.id}-${item.variantId || ""}-${item.variantName || ""}`} className="flex justify-between items-start text-sm py-1 min-w-0">
                 <div className="flex gap-2.5 sm:gap-3 min-w-0 flex-1">
                   <span className="font-bold text-brand-green shrink-0">{item.quantity}x</span>
                   <div className="min-w-0 flex-1">
@@ -938,9 +992,9 @@ export function CheckoutClient() {
             <span className="shrink-0 ml-2">₹{formatPrice(total)}</span>
           </div>
 
-          {error && (
+          {(error || urlError) && (
             <div className="bg-red-50 text-red-600 p-3 rounded-md text-sm mb-6 border border-red-200">
-              {error}
+              {error || urlError}
             </div>
           )}
           

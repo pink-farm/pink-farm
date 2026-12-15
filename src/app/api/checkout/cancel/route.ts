@@ -20,8 +20,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Payment cancellation details are invalid or expired." }, { status: 400 });
   }
 
-  const keyId = process.env.RAZORPAY_KEY_ID;
-  const keySecret = process.env.RAZORPAY_KEY_SECRET;
+  const keyId = process.env.RAZORPAY_KEY_ID?.trim().replace(/^["']|["']$/g, "");
+  const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim().replace(/^["']|["']$/g, "");
   if (!keyId || !keySecret) return NextResponse.json({ error: "Payment service is not configured." }, { status: 503 });
 
   try {
@@ -32,7 +32,7 @@ export async function POST(request: Request) {
 
     const razorpay = new Razorpay({ key_id: keyId, key_secret: keySecret });
     const payments = await razorpay.orders.fetchPayments(gatewayOrderId);
-    if (payments.items.some((payment) => payment.status !== "failed")) {
+    if ((payments.items || []).some((payment) => payment.status !== "failed")) {
       return NextResponse.json({ error: "Razorpay has a payment in progress. Refresh the order status before trying again." }, { status: 409 });
     }
 

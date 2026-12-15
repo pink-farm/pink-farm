@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import { ImagePlus, Loader2, Trash2, X, Sparkles, Plus, Star, Upload } from "lucide-react";
 import { useSettingsStore } from "@/store/settingsStore";
+import { normalizeImageUrl, isValidImageUrl } from "@/lib/imageUrl.mjs";
 
 export interface EditableProduct {
   id: string; name: string; slug: string; shortDescription: string; description: string; imageUrl: string | null;
@@ -210,7 +211,7 @@ export function ProductFormModal({ product, onClose, onSaved, onDeleted }: { pro
   }
 
   function handleAddGalleryUrl() {
-    const trimmed = galleryUrlInput.trim();
+    const trimmed = normalizeImageUrl(galleryUrlInput);
     if (!trimmed) return;
     if (!imageUrl) {
       setImageUrl(trimmed);
@@ -241,8 +242,14 @@ export function ProductFormModal({ product, onClose, onSaved, onDeleted }: { pro
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault(); setSaving(true); setError("");
 
-    if (!imageUrl.trim()) {
+    const normalizedMainImage = normalizeImageUrl(imageUrl);
+    if (!normalizedMainImage) {
       setError("Please select or paste an image for the product.");
+      setSaving(false);
+      return;
+    }
+    if (!isValidImageUrl(normalizedMainImage)) {
+      setError("Product image must be a valid image URL (https://...) or path starting with /.");
       setSaving(false);
       return;
     }
@@ -270,8 +277,10 @@ export function ProductFormModal({ product, onClose, onSaved, onDeleted }: { pro
 
     const payload = {
       ...values,
-      imageUrl,
-      additionalImages: JSON.stringify(additionalImages),
+      imageUrl: normalizedMainImage,
+      additionalImages: JSON.stringify(
+        additionalImages.map(normalizeImageUrl).filter(isValidImageUrl),
+      ),
       basePrice: Math.round(Number(values.basePrice) * 100),
       originalPrice: field("originalPrice") ? Math.round(Number(values.originalPrice) * 100) : null,
       stockQuantity: Math.max(0, Math.floor(Number(values.stockQuantity) || 0)),
@@ -361,9 +370,9 @@ export function ProductFormModal({ product, onClose, onSaved, onDeleted }: { pro
                 <div className="relative flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-dashed border-emerald-300 bg-white shadow-xs">
                   {compressingMain ? (
                     <Loader2 size={22} className="animate-spin text-emerald-600" />
-                  ) : imageUrl ? (
+                  ) : imageUrl && isValidImageUrl(imageUrl) ? (
                     <Image
-                      src={imageUrl}
+                      src={normalizeImageUrl(imageUrl)}
                       alt="Showcase main"
                       width={96}
                       height={96}
@@ -394,7 +403,11 @@ export function ProductFormModal({ product, onClose, onSaved, onDeleted }: { pro
                   </div>
                   <input
                     value={imageUrl.startsWith("data:") ? "" : imageUrl}
-                    onChange={(e) => setImageUrl(e.target.value)}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setImageUrl(next.includes("/imgres") ? normalizeImageUrl(next) : next);
+                    }}
+                    onBlur={() => setImageUrl((prev) => normalizeImageUrl(prev))}
                     placeholder={imageUrl.startsWith("data:") ? "(Uploaded from computer)" : "Paste image URL (e.g. /images/product.jpg or https://...)"}
                     className={inputClass}
                   />
@@ -477,13 +490,17 @@ export function ProductFormModal({ product, onClose, onSaved, onDeleted }: { pro
                       className="group relative aspect-square rounded-xl border border-gray-200 bg-white overflow-hidden shadow-2xs hover:shadow-md hover:border-brand-green/40 transition-all flex flex-col justify-between p-1.5"
                     >
                       <div className="relative w-full flex-1 overflow-hidden rounded-lg bg-gray-50">
-                        <Image
-                          src={img}
-                          alt={`Gallery ${idx + 1}`}
-                          fill
-                          unoptimized
-                          className="object-cover"
-                        />
+                        {isValidImageUrl(img) ? (
+                          <Image
+                            src={normalizeImageUrl(img)}
+                            alt={`Gallery ${idx + 1}`}
+                            fill
+                            unoptimized
+                            className="object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center text-[10px] text-gray-400">Invalid URL</div>
+                        )}
                         <span className="absolute top-1 left-1 bg-gray-900/70 text-white text-[10px] font-bold px-1.5 py-0.5 rounded shadow">
                           #{idx + 1}
                         </span>

@@ -7,7 +7,6 @@ import {
   StaggerContainer, 
   StaggerItem, 
   HoverCard, 
-  FloatingElement, 
   ScaleOnTap,
   SpotlightCard,
   GlowPulse,
@@ -17,6 +16,7 @@ import { formatPrice } from "@/lib/utils";
 import ComboBuilder from "@/components/products/ComboBuilder";
 import { getCachedStoreProducts, getCachedStoreSettings } from "@/lib/cachedStore";
 import { pickComboProductData } from "@/lib/mediaUrl";
+import { getSafeImageSrc, shouldUnoptimizeImage } from "@/lib/imageUrl.mjs";
 import { HeroSection } from "@/components/home/HeroSection";
 
 export default async function Home() {
@@ -92,14 +92,19 @@ export default async function Home() {
                     <div className="relative aspect-square rounded-[2rem] overflow-hidden bg-gradient-to-br from-brand-pink-accent/40 to-brand-cream shadow-sm group-hover:shadow-xl transition-all duration-500 border border-brand-pink-accent/20 p-2 sm:p-4">
                       {product.imageUrl ? (
                         <div className="relative w-full h-full rounded-2xl overflow-hidden">
-                          <Image
-                            src={product.imageUrl}
-                            alt={product.name}
-                            fill
-                            sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
-                            className="object-cover"
-                            unoptimized={Boolean(product.imageUrl?.startsWith("data:") || product.imageUrl?.startsWith("/api/media/"))}
-                          />
+                          {(() => {
+                            const resolvedSrc = getSafeImageSrc(product.imageUrl);
+                            return (
+                              <Image
+                                src={resolvedSrc}
+                                alt={product.name}
+                                fill
+                                sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
+                                className="object-cover"
+                                unoptimized={shouldUnoptimizeImage(resolvedSrc)}
+                              />
+                            );
+                          })()}
                         </div>
                       ) : (
                         <div className="absolute inset-0 flex items-center justify-center text-brand-green/30">
@@ -162,17 +167,21 @@ export default async function Home() {
                 <HoverCard lift={-4}>
                   <div className="relative w-full aspect-square md:aspect-[4/3] rounded-2xl overflow-hidden">
                     {storeSettings.featuredProductImage || featuredProduct.imageUrl ? (
-                      <Image
-                        src={storeSettings.featuredProductImage || featuredProduct.imageUrl}
-                        alt={storeSettings.featuredProductHeading || featuredProduct.name}
-                        fill
-                        sizes="(max-width: 1024px) 100vw, 50vw"
-                        unoptimized={Boolean(
-                          (storeSettings.featuredProductImage || featuredProduct.imageUrl)?.startsWith("data:") ||
-                          (storeSettings.featuredProductImage || featuredProduct.imageUrl)?.startsWith("/api/media/")
-                        )}
-                        className="object-cover"
-                      />
+                      (() => {
+                        const resolvedFeaturedSrc = getSafeImageSrc(
+                          storeSettings.featuredProductImage || featuredProduct.imageUrl,
+                        );
+                        return (
+                          <Image
+                            src={resolvedFeaturedSrc}
+                            alt={storeSettings.featuredProductHeading || featuredProduct.name}
+                            fill
+                            sizes="(max-width: 1024px) 100vw, 50vw"
+                            unoptimized={shouldUnoptimizeImage(resolvedFeaturedSrc)}
+                            className="object-cover"
+                          />
+                        );
+                      })()
                     ) : (
                       <div className="absolute inset-0 bg-brand-cream flex items-center justify-center">
                         <span className="text-brand-green/30 font-serif">Featured Product Image</span>
@@ -215,7 +224,7 @@ export default async function Home() {
       <ComboBuilder products={comboProducts} />
 
       {/* G. WHY PINK FARM? WITH SPOTLIGHT CARDS */}
-      <section className="container mx-auto px-4 text-center max-w-5xl space-y-12 py-16">
+      <section className="container mx-auto px-4 text-center max-w-5xl space-y-12 py-16 content-visibility-auto">
         <FadeIn>
           <div className="space-y-2">
             <h2 className="font-serif text-4xl md:text-5xl text-brand-green uppercase tracking-wide">
@@ -261,7 +270,7 @@ export default async function Home() {
       </section>
 
       {/* YOUTUBE RECIPES SECTION WITH RED GLOW PULSE */}
-      <section className="relative w-full overflow-hidden bg-[#0f1f17] text-brand-ivory py-20 md:py-28">
+      <section className="relative w-full overflow-hidden bg-[#0f1f17] text-brand-ivory py-20 md:py-28 content-visibility-auto">
         {/* Subtle glow background */}
         <div className="absolute inset-0 pointer-events-none"
           style={{ backgroundImage: 'radial-gradient(ellipse at 60% 50%, rgba(255,0,0,0.08) 0%, transparent 65%), radial-gradient(ellipse at 20% 50%, rgba(136,226,176,0.06) 0%, transparent 60%)' }}
@@ -315,7 +324,7 @@ export default async function Home() {
       </section>
 
       {/* I. SIMPLE SHOPPING PROCESS */}
-      <section className="bg-brand-green text-brand-ivory py-16 md:py-24 mt-8">
+      <section className="bg-brand-green text-brand-ivory py-16 md:py-24 mt-8 content-visibility-auto">
         <div className="container mx-auto px-4">
           <FadeIn>
             <h2 className="text-center font-serif text-3xl md:text-4xl mb-16 text-brand-champagne">Simple. Secure. Satisfying.</h2>
@@ -354,7 +363,7 @@ export default async function Home() {
       </section>
 
       {/* K. FAQ PREVIEW */}
-      <section className="container mx-auto px-4 max-w-4xl">
+      <section className="container mx-auto px-4 max-w-4xl content-visibility-auto">
         <FadeIn>
           <h2 className="text-center font-serif text-3xl md:text-4xl text-brand-green mb-10">Frequently Asked Questions</h2>
           <div className="space-y-6">
@@ -386,7 +395,7 @@ export default async function Home() {
       </section>
 
       {/* L. FINAL CTA */}
-      <section className="container mx-auto px-4 text-center mt-8">
+      <section className="container mx-auto px-4 text-center mt-8 content-visibility-auto">
         <FadeIn>
           <div className="bg-brand-cream border border-brand-pink-accent/50 rounded-3xl p-12 md:p-20 shadow-sm relative overflow-hidden">
             <h2 className="font-serif text-3xl md:text-5xl text-brand-green mb-6">A Little Goodness Goes a Long Way.</h2>

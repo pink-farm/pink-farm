@@ -140,7 +140,7 @@ export function CouponCodeSection({ subtotal, phone = "" }: CouponCodeSectionPro
 
   // Recheck a saved coupon when the cart total or checkout phone changes.
   useEffect(() => {
-    if (!appliedCode || subtotal <= 0) return;
+    if (couponAccess !== "allowed" || !appliedCode || subtotal <= 0) return;
     let cancelled = false;
     fetch("/api/coupons/validate", {
       method: "POST",
@@ -170,7 +170,7 @@ export function CouponCodeSection({ subtotal, phone = "" }: CouponCodeSectionPro
         }
       });
     return () => { cancelled = true; };
-  }, [appliedCode, clearAppliedCoupon, setAppliedCoupon, subtotal, validPhone]);
+  }, [appliedCode, clearAppliedCoupon, couponAccess, setAppliedCoupon, subtotal, validPhone]);
 
   useEffect(() => {
     if (!isCouponPickerOpen) return;

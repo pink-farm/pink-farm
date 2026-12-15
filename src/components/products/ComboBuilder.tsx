@@ -5,6 +5,7 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { Sparkles, ShoppingCart, X, ChevronRight, Plus, Minus, Check } from "lucide-react";
 import { formatPrice } from "@/lib/utils";
+import { getSafeImageSrc, shouldUnoptimizeImage } from "@/lib/imageUrl.mjs";
 import { useCartStore } from "@/store/cartStore";
 import { useSettingsStore } from "@/store/settingsStore";
 
@@ -284,14 +285,19 @@ export default function ComboBuilder({ products }: { products: Product[] }) {
                 {/* Product image area */}
                 <div className="relative aspect-square w-full overflow-hidden bg-white/5">
                   {product.imageUrl ? (
-                    <Image
-                      src={product.imageUrl}
-                      alt={product.name}
-                      fill
-                      sizes="(max-width: 640px) 50vw, 20vw"
-                      className="object-cover"
-                      unoptimized={Boolean(product.imageUrl?.startsWith("data:") || product.imageUrl?.startsWith("/api/media/"))}
-                    />
+                    (() => {
+                      const resolvedSrc = getSafeImageSrc(product.imageUrl);
+                      return (
+                        <Image
+                          src={resolvedSrc}
+                          alt={product.name}
+                          fill
+                          sizes="(max-width: 640px) 50vw, 20vw"
+                          className="object-cover"
+                          unoptimized={shouldUnoptimizeImage(resolvedSrc)}
+                        />
+                      );
+                    })()
                   ) : (
                     <div className="absolute inset-0 flex items-center justify-center text-white/10 text-3xl">
                       🌱
@@ -400,13 +406,19 @@ export default function ComboBuilder({ products }: { products: Product[] }) {
                       title={`${item.quantity}x ${item.product.name}`}
                     >
                       {item.product.imageUrl ? (
-                        <Image
-                          src={item.product.imageUrl}
-                          alt={item.product.name}
-                          fill
-                          className="object-cover"
-                          unoptimized={Boolean(item.product.imageUrl?.startsWith("data:") || item.product.imageUrl?.startsWith("/api/media/"))}
-                        />
+                        (() => {
+                          const resolvedSrc = getSafeImageSrc(item.product.imageUrl);
+                          return (
+                            <Image
+                              src={resolvedSrc}
+                              alt={item.product.name}
+                              fill
+                              sizes="56px"
+                              className="object-cover"
+                              unoptimized={shouldUnoptimizeImage(resolvedSrc)}
+                            />
+                          );
+                        })()
                       ) : (
                         <div className="w-full h-full flex items-center justify-center text-xl">
                           🌱

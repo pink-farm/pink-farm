@@ -25,7 +25,7 @@ export function Footer() {
 
   return (
     <footer
-      className={`bg-brand-green text-brand-ivory pt-16 border-t border-brand-green-light print:hidden min-w-0 transition-all duration-300 ${
+      className={`bg-brand-green text-brand-ivory pt-16 border-t border-brand-green-light print:hidden min-w-0 transition-all duration-300 content-visibility-auto ${
         hasBottomBanner ? "pb-36 sm:pb-16" : "pb-28 sm:pb-8"
       }`}
     >
@@ -168,8 +168,19 @@ export function Footer() {
         <p className="text-sm">Instagram: <a href="https://instagram.com/pinkfarm.in" target="_blank" rel="noopener noreferrer" className="hover:text-brand-pink font-bold transition-colors">@pinkfarm.in</a></p>
       </div>
 
-      <div className="container mx-auto px-4 mt-8 pt-8 border-t border-brand-green-light/30 flex flex-col md:flex-row items-center justify-between opacity-80 text-xs">
-        <p>&copy; 2026 {storeName || "Pink Farm"}. All rights reserved.</p>
+      <div className="container mx-auto px-4 mt-8 pt-8 border-t border-brand-green-light/30 flex flex-col md:flex-row items-center justify-between text-xs text-brand-ivory/80">
+        <p className="text-center md:text-left">
+          &copy; 2026 {storeName || "Pink Farm"}. Developed by{" "}
+          <a
+            href="https://thecodeforge.vercel.app/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-semibold text-brand-champagne hover:text-brand-pink hover:underline underline-offset-4 transition-colors"
+          >
+            CodeForgers
+          </a>
+          . All rights reserved.
+        </p>
         <div className="mt-4 md:mt-0 flex gap-4">
           <span>Secure checkout with UPI, Cards &amp; NetBanking</span>
         </div>

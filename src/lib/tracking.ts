@@ -11,8 +11,15 @@ export function resolveTrackingUrl(
 ): string | null {
   if (customTrackingUrl && customTrackingUrl.trim()) {
     const trimmed = customTrackingUrl.trim();
-    if (/^https?:\/\//i.test(trimmed)) return trimmed;
-    return `https://${trimmed}`;
+    if (/^(javascript|data|vbscript):/i.test(trimmed)) return null;
+    try {
+      const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+      const parsed = new URL(candidate);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") return parsed.toString();
+    } catch {
+      return null;
+    }
+    return null;
   }
 
   if (!trackingNumber || !trackingNumber.trim()) {

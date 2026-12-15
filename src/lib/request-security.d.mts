@@ -1,3 +1,5 @@
+export function resolvePublicOrigin(request: Request): string | null;
+export function buildSafeRedirectTarget(request: Request, path: string): { url: string; isRelative: boolean };
 export function isSameOriginMutation(request: Request): boolean;
 export function parseGeocodeCoordinates(latitude: unknown, longitude: unknown): { latitude: number; longitude: number } | null;
 export type BoundedJsonResult = { ok: true; value: unknown } | { ok: false; status: 400 | 413 | 415; error: string };

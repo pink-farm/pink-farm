@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { SignJWT } from "jose";
 import {
+  buildSafeRedirectTarget,
   comboQuantityQualifies,
   getTrustedClientIp,
   getComboDiscountPercent,
@@ -9,11 +10,18 @@ import {
   isValidCheckoutQuantity,
   parseGeocodeCoordinates,
   readBoundedJson,
+  resolvePublicOrigin,
 } from "../src/lib/request-security.mjs";
 import { ADMIN_SESSION_IDLE_TIMEOUT_SECONDS, canAccessOrderReference, customerOwnsResource, isAdminSession, isCustomerSession, isPublicOrderReference, nextAdminSessionIdleExpiry, verifySessionToken } from "../src/lib/session-policy.mjs";
 import { AdminProductInputError, classifyAdminProductError } from "../src/lib/admin-product-errors.mjs";
 import { logServerError } from "../src/lib/server-log.mjs";
 import { getCouponInputErrorMessage } from "../src/lib/admin-coupon-errors.mjs";
+import {
+  getSafeImageSrc,
+  isValidImageUrl,
+  normalizeImageUrl,
+  shouldUnoptimizeImage,
+} from "../src/lib/imageUrl.mjs";
 import { resolveAdminEmail } from "../src/lib/admin-identity.mjs";
 import { classifyRazorpayOrderError, getRazorpayErrorDiagnostics, getRazorpayPaymentFailureDiagnostics } from "../src/lib/razorpay-errors.mjs";
 import { readFile } from "node:fs/promises";
@@ -224,4 +232,97 @@ test("public order references require at least 128 bits of random identifier", (
   assert.equal(isPublicOrderReference("PF-2026-01234567"), false);
   assert.equal(canAccessOrderReference("PF-2026-01234567", "customer-a", "customer-b"), false);
   assert.equal(canAccessOrderReference("PF-2026-01234567", "customer-a", "customer-a"), true);
+});
+
+test("safe redirect targets never leak 0.0.0.0 bind hosts and preserve public origins behind proxies", () => {
+  const hostProxyReq = new Request("http://0.0.0.0:3000/api/razorpay/callback", {
+    method: "POST",
+    headers: { host: "pinkfarm.in", "x-forwarded-proto": "https" },
+  });
+  assert.equal(resolvePublicOrigin(hostProxyReq), "https://pinkfarm.in");
+  assert.deepEqual(buildSafeRedirectTarget(hostProxyReq, "/order/PF-2026-ABC?payment=success"), {
+    url: "https://pinkfarm.in/order/PF-2026-ABC?payment=success",
+    isRelative: false,
+  });
+
+  const xfhProxyReq = new Request("https://0.0.0.0/api/razorpay/callback", {
+    method: "POST",
+    headers: { host: "0.0.0.0:3000", "x-forwarded-host": "pinkfarm.in, internal.proxy", "x-forwarded-proto": "https" },
+  });
+  assert.equal(resolvePublicOrigin(xfhProxyReq), "https://pinkfarm.in");
+  assert.deepEqual(buildSafeRedirectTarget(xfhProxyReq, "/order/PF-2026-ABC?payment=success"), {
+    url: "https://pinkfarm.in/order/PF-2026-ABC?payment=success",
+    isRelative: false,
+  });
+
+  const localStandaloneReq = new Request("http://0.0.0.0:3000/api/razorpay/callback", {
+    method: "POST",
+    headers: { host: "localhost:3000" },
+  });
+  assert.equal(resolvePublicOrigin(localStandaloneReq), "http://localhost:3000");
+
+  const strippedHeadersReq = new Request("http://0.0.0.0:3000/api/razorpay/callback", {
+    method: "POST",
+    headers: { host: "0.0.0.0:3000" },
+  });
+  assert.equal(resolvePublicOrigin(strippedHeadersReq), null);
+  assert.deepEqual(buildSafeRedirectTarget(strippedHeadersReq, "/order/PF-2026-ABC?payment=success"), {
+    url: "/order/PF-2026-ABC?payment=success",
+    isRelative: true,
+  });
+
+  const poisonedHostReq = new Request("http://0.0.0.0:3000/api/razorpay/callback", {
+    method: "POST",
+    headers: { host: "pinkfarm.in@evil.example" },
+  });
+  assert.equal(resolvePublicOrigin(poisonedHostReq), null);
+  assert.deepEqual(buildSafeRedirectTarget(hostProxyReq, "//evil.example/steal"), {
+    url: "https://pinkfarm.in/",
+    isRelative: false,
+  });
+});
+
+test("same-origin mutation check respects forwarded host and protocol behind reverse proxies", () => {
+  assert.equal(
+    isSameOriginMutation(new Request("http://0.0.0.0:3000/api/checkout", {
+      method: "POST",
+      headers: { host: "pinkfarm.in", "x-forwarded-proto": "https", origin: "https://pinkfarm.in" },
+    })),
+    true
+  );
+  assert.equal(
+    isSameOriginMutation(new Request("http://0.0.0.0:3000/api/checkout", {
+      method: "POST",
+      headers: { host: "0.0.0.0:3000", "x-forwarded-host": "pinkfarm.in", "x-forwarded-proto": "https", origin: "https://pinkfarm.in" },
+    })),
+    true
+  );
+  assert.equal(
+    isSameOriginMutation(new Request("http://0.0.0.0:3000/api/checkout", {
+      method: "POST",
+      headers: { host: "0.0.0.0:3000", "x-forwarded-host": "pinkfarm.in", "x-forwarded-proto": "https", origin: "https://evil.example" },
+    })),
+    false
+  );
+});
+
+test("external image URL helpers unwrap Google imgres links, validate schemes, and unoptimize external URLs", () => {
+  const googleImgresUrl =
+    "https://www.google.com/imgres?q=makhana&imgurl=https%3A%2F%2Fwww.whiskaffair.com%2Fwp-content%2Fuploads%2F2020%2F04%2FRoasted-Makhana-2-3.jpg&imgrefurl=https%3A%2F%2Fwww.whiskaffair.com%2Froasted-makhane-foxnuts%2F&w=1200&h=1200";
+  const expectedDirectUrl =
+    "https://www.whiskaffair.com/wp-content/uploads/2020/04/Roasted-Makhana-2-3.jpg";
+
+  assert.equal(normalizeImageUrl(googleImgresUrl), expectedDirectUrl);
+  assert.equal(normalizeImageUrl("  /images/makhana_sig.jpg  "), "/images/makhana_sig.jpg");
+  assert.equal(isValidImageUrl(googleImgresUrl), true);
+  assert.equal(isValidImageUrl("javascript:alert(1)"), false);
+  assert.equal(isValidImageUrl("//evil.example/img.png"), false);
+  assert.equal(getSafeImageSrc("javascript:alert(1)"), "/images/makhana_sig.jpg");
+  assert.equal(getSafeImageSrc(googleImgresUrl), expectedDirectUrl);
+
+  assert.equal(shouldUnoptimizeImage(expectedDirectUrl), true);
+  assert.equal(shouldUnoptimizeImage("http://example.com/a.jpg"), true);
+  assert.equal(shouldUnoptimizeImage("data:image/png;base64,AAA"), true);
+  assert.equal(shouldUnoptimizeImage("/api/media/product/123/main/abc"), true);
+  assert.equal(shouldUnoptimizeImage("/images/makhana_sig.jpg"), false);
 });

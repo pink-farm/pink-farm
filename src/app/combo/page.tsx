@@ -1,10 +1,10 @@
 import { Metadata } from "next";
 import ComboBuilder from "@/components/products/ComboBuilder";
-import { getCachedStoreProducts, getCachedStoreSettings } from "@/lib/cachedStore";
+import { getCachedPublicStoreSettings, getCachedStoreProducts } from "@/lib/cachedStore";
 import { pickComboProductData } from "@/lib/mediaUrl";
 
 export async function generateMetadata(): Promise<Metadata> {
-  const settings = await getCachedStoreSettings();
+  const settings = await getCachedPublicStoreSettings();
   const title = `${settings.comboTitlePrefix || "Curate Your"} ${settings.comboTitleHighlight || "Pink Farm Combo"} | ${settings.storeName || "Pink Farm"}`;
   const description = settings.comboSubtitle || "Build your custom combo of delicious makhana snacks and unlock exclusive bundle discounts.";
 

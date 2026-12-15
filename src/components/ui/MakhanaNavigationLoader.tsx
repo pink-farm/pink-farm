@@ -60,9 +60,22 @@ export function MakhanaNavigationLoader() {
     }
   }, [currentRouteUrl]);
 
-  // Preload lotus blob into memory on initial mount
+  // Preload lotus blob into memory once the main thread is idle so it never competes with first paint
   useEffect(() => {
-    preloadLotusBlob();
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === "function") {
+      const idleId = win.requestIdleCallback(() => {
+        void preloadLotusBlob();
+      }, { timeout: 1500 });
+      return () => win.cancelIdleCallback?.(idleId);
+    }
+    const timer = window.setTimeout(() => {
+      void preloadLotusBlob();
+    }, 800);
+    return () => window.clearTimeout(timer);
   }, []);
 
   // 1. Initial Page Load: Smoothly dismiss the server-rendered HTML curtain once React hydrates

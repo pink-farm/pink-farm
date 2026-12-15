@@ -16,6 +16,7 @@ import {
   Image as ImageIcon
 } from "lucide-react";
 import { formatPrice } from "@/lib/utils";
+import { getSafeImageSrc, shouldUnoptimizeImage } from "@/lib/imageUrl.mjs";
 import { useSettingsStore } from "@/store/settingsStore";
 import { ProductFormModal, type EditableProduct } from "./ProductFormModal";
 
@@ -327,14 +328,19 @@ export function AdminProductsTable({ initialProducts }: { initialProducts: Produ
                       <div className="flex items-center gap-3">
                         <div className="relative w-11 h-11 rounded-xl overflow-hidden shrink-0 border border-gray-200 bg-gray-50 shadow-2xs">
                           {p.imageUrl ? (
-                            <Image
-                              src={p.imageUrl}
-                              alt={p.name}
-                              fill
-                              sizes="44px"
-                              className="object-cover"
-                              unoptimized={Boolean(p.imageUrl.startsWith("data:") || p.imageUrl.startsWith("/api/media/"))}
-                            />
+                            (() => {
+                              const resolvedSrc = getSafeImageSrc(p.imageUrl);
+                              return (
+                                <Image
+                                  src={resolvedSrc}
+                                  alt={p.name}
+                                  fill
+                                  sizes="44px"
+                                  className="object-cover"
+                                  unoptimized={shouldUnoptimizeImage(resolvedSrc)}
+                                />
+                              );
+                            })()
                           ) : (
                             <div className="w-full h-full flex items-center justify-center text-gray-400">
                               <ImageIcon size={16} />

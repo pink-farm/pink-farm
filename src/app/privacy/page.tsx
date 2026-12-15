@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { FadeIn } from "@/components/ui/MotionWrappers";
-import { ShieldCheck, Lock, CheckCircle2, Mail, ExternalLink } from "lucide-react";
+import { ShieldCheck, Mail } from "lucide-react";
 
 export const metadata = {
   title: "Privacy Policy — Pink Farm",

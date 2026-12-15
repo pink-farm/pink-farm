@@ -214,6 +214,12 @@ export default async function OrderPage({
             <span>Surprise Gift 🎁 (1x)</span>
             <span className="font-bold">FREE</span>
           </div>
+          {order.discount > 0 && (
+            <div className="flex justify-between text-emerald-700 font-medium">
+              <span>Discount{order.couponCode ? ` (${order.couponCode})` : ""}</span>
+              <span className="font-bold">-₹{(order.discount / 100).toFixed(2)}</span>
+            </div>
+          )}
           <div className="flex justify-between opacity-80">
             <span>Delivery</span>
             <span>₹{(order.deliveryFee / 100).toFixed(2)}</span>

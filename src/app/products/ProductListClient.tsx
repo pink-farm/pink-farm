@@ -7,6 +7,7 @@ import { useSearchParams } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import { SpotlightCard } from "@/components/ui/MotionWrappers";
 import { formatPrice } from "@/lib/utils";
+import { getSafeImageSrc, shouldUnoptimizeImage } from "@/lib/imageUrl.mjs";
 import { useSettingsStore } from "@/store/settingsStore";
 
 interface Product {
@@ -191,7 +192,7 @@ export function ProductListClient({
             layout
             className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-8"
           >
-            {filteredProducts.map((product) => (
+            {filteredProducts.map((product, index) => (
               <motion.div
                 key={product.id}
                 layout
@@ -204,14 +205,20 @@ export function ProductListClient({
                   <Link href={`/products/${product.slug}`} className="group flex flex-col gap-4 h-full">
                     <div className="relative aspect-square rounded-xl overflow-hidden bg-brand-pink-accent/20">
                       {product.imageUrl ? (
-                        <Image
-                          src={product.imageUrl}
-                          alt={product.name}
-                          fill
-                          sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
-                          className="object-cover"
-                          unoptimized={Boolean(product.imageUrl?.startsWith("data:") || product.imageUrl?.startsWith("/api/media/"))}
-                        />
+                        (() => {
+                          const resolvedSrc = getSafeImageSrc(product.imageUrl);
+                          return (
+                            <Image
+                              src={resolvedSrc}
+                              alt={product.name}
+                              fill
+                              sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
+                              loading={index < 4 ? "eager" : "lazy"}
+                              className="object-cover"
+                              unoptimized={shouldUnoptimizeImage(resolvedSrc)}
+                            />
+                          );
+                        })()
                       ) : (
                         <div className="absolute inset-0 flex items-center justify-center text-brand-green/30">
                           Placeholder

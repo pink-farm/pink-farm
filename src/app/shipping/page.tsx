@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { FadeIn, SpotlightCard, StaggerContainer, StaggerItem } from "@/components/ui/MotionWrappers";
-import { Truck, Clock, ShieldCheck, PackageCheck, MapPin, MessageCircle, ArrowRight } from "lucide-react";
+import { Clock, PackageCheck, MapPin, MessageCircle } from "lucide-react";
 
 export const metadata = {
   title: "Shipping & Delivery — Pink Farm",

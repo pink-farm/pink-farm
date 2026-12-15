@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { isAdminSession, verifySessionToken } from "@/lib/session-policy.mjs";
 import { ADMIN_EMAIL } from "@/lib/auth-constants";
+import { redirectToAppPath } from "@/lib/redirect";
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -16,9 +17,7 @@ export async function proxy(request: NextRequest) {
     }
   }
 
-  const loginUrl = new URL("/login", request.url);
-  loginUrl.searchParams.set("redirect", pathname);
-  return NextResponse.redirect(loginUrl);
+  return redirectToAppPath(request, `/login?redirect=${encodeURIComponent(pathname)}`, 307);
 }
 
 export const config = {

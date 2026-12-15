@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
+import { getSafeImageSrc, shouldUnoptimizeImage } from "@/lib/imageUrl.mjs";
 import {
   User,
   MapPin,
@@ -377,7 +378,7 @@ export function CustomerAccountClient() {
             name: item.product.name,
             slug: item.product.slug || item.product.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
             price: item.unitPrice,
-            imageUrl: item.product.imageUrl || "/images/placeholder.jpg",
+            imageUrl: item.product.imageUrl || "/images/makhana_sig.jpg",
             variantName: item.variantName || undefined,
             maxQuantity: 10,
           },
@@ -1298,16 +1299,21 @@ export function CustomerAccountClient() {
                                     <div className="flex items-center gap-3">
                                       {item.product?.imageUrl || item.productImageUrl ? (
                                         <div className="w-12 h-12 rounded-xl overflow-hidden relative bg-brand-cream shrink-0 border border-brand-green/10">
-                                          <Image
-                                            src={item.product?.imageUrl || item.productImageUrl || "/images/placeholder.jpg"}
-                                            alt={item.product?.name || item.productName || "Product"}
-                                            fill
-                                            className="object-cover"
-                                            unoptimized={Boolean(
-                                              (item.product?.imageUrl || item.productImageUrl)?.startsWith("data:") ||
-                                              (item.product?.imageUrl || item.productImageUrl)?.startsWith("/api/media/")
-                                            )}
-                                          />
+                                          {(() => {
+                                            const resolvedSrc = getSafeImageSrc(
+                                              item.product?.imageUrl || item.productImageUrl,
+                                            );
+                                            return (
+                                              <Image
+                                                src={resolvedSrc}
+                                                alt={item.product?.name || item.productName || "Product"}
+                                                fill
+                                                sizes="48px"
+                                                className="object-cover"
+                                                unoptimized={shouldUnoptimizeImage(resolvedSrc)}
+                                              />
+                                            );
+                                          })()}
                                         </div>
                                       ) : (
                                         <div className="w-12 h-12 rounded-xl bg-brand-pink/50 flex items-center justify-center text-brand-green font-bold shrink-0">

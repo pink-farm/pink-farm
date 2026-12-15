@@ -1,8 +1,12 @@
-import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import crypto from "crypto";
 import Razorpay from "razorpay";
 import { logServerError } from "@/lib/server-log.mjs";
+import { redirectToAppPath } from "@/lib/redirect";
+
+function checkoutErrorRedirect(request: Request, message: string) {
+  return redirectToAppPath(request, "/checkout?error=" + encodeURIComponent(message), 303);
+}
 
 export async function POST(request: Request) {
   try {
@@ -17,10 +21,7 @@ export async function POST(request: Request) {
         code: errorCode,
         description: errorDescription,
       });
-      return NextResponse.redirect(
-        new URL("/checkout?error=" + encodeURIComponent(errorDescription || "Payment was not completed. Please try again."), request.url),
-        { status: 303 }
-      );
+      return checkoutErrorRedirect(request, errorDescription || "Payment was not completed. Please try again.");
     }
 
     const razorpay_payment_id = formData.get("razorpay_payment_id")?.toString();
@@ -28,10 +29,7 @@ export async function POST(request: Request) {
     const razorpay_signature = formData.get("razorpay_signature")?.toString();
 
     if (!razorpay_payment_id || !razorpay_order_id || !razorpay_signature) {
-      return NextResponse.redirect(
-        new URL("/checkout?error=" + encodeURIComponent("Payment details missing from provider."), request.url),
-        { status: 303 }
-      );
+      return checkoutErrorRedirect(request, "Payment details missing from provider.");
     }
 
     // Input format validation
@@ -40,20 +38,14 @@ export async function POST(request: Request) {
       !/^[A-Za-z0-9_-]{1,128}$/.test(razorpay_order_id) ||
       !/^[0-9a-fA-F]{64}$/.test(razorpay_signature)
     ) {
-      return NextResponse.redirect(
-        new URL("/checkout?error=" + encodeURIComponent("Payment signature format is invalid."), request.url),
-        { status: 303 }
-      );
+      return checkoutErrorRedirect(request, "Payment signature format is invalid.");
     }
 
     const secret = process.env.RAZORPAY_KEY_SECRET?.trim().replace(/^["']|["']$/g, "");
     const keyId = process.env.RAZORPAY_KEY_ID?.trim().replace(/^["']|["']$/g, "");
     if (!secret || !keyId) {
       logServerError("security.razorpay.callback_unconfigured", "Secret or Key ID missing");
-      return NextResponse.redirect(
-        new URL("/checkout?error=" + encodeURIComponent("Payment service is temporarily unconfigured."), request.url),
-        { status: 303 }
-      );
+      return checkoutErrorRedirect(request, "Payment service is temporarily unconfigured.");
     }
 
     // Verify cryptographic signature
@@ -65,10 +57,7 @@ export async function POST(request: Request) {
     const supplied = Buffer.from(String(razorpay_signature || ""), "hex");
     if (expected.length !== supplied.length || !crypto.timingSafeEqual(expected, supplied)) {
       logServerError("security.razorpay.callback_signature_mismatch", { razorpay_order_id, razorpay_payment_id });
-      return NextResponse.redirect(
-        new URL("/checkout?error=" + encodeURIComponent("Payment verification signature mismatch."), request.url),
-        { status: 303 }
-      );
+      return checkoutErrorRedirect(request, "Payment verification signature mismatch.");
     }
 
     // Locate the matching order in DB
@@ -78,22 +67,32 @@ export async function POST(request: Request) {
 
     if (!existingOrder) {
       logServerError("security.razorpay.callback_order_not_found", { razorpay_order_id });
-      return NextResponse.redirect(
-        new URL("/checkout?error=" + encodeURIComponent("Order not found for completed payment."), request.url),
-        { status: 303 }
-      );
+      return checkoutErrorRedirect(request, "Order not found for completed payment.");
     }
 
     // Double-check capture status with Razorpay
+    let isCapturedOrPaid = existingOrder.paymentStatus === "PAID";
     try {
       const razorpay = new Razorpay({ key_id: keyId, key_secret: secret });
       const payment = await razorpay.payments.fetch(razorpay_payment_id);
       if (
-        payment.order_id === razorpay_order_id &&
-        payment.amount === existingOrder.totalAmount &&
-        payment.currency === "INR" &&
-        payment.status === "captured"
+        payment.order_id !== razorpay_order_id ||
+        payment.amount !== existingOrder.totalAmount ||
+        payment.currency !== "INR"
       ) {
+        logServerError("security.razorpay.callback_payment_mismatch", { razorpay_order_id, razorpay_payment_id });
+        return checkoutErrorRedirect(request, "Payment details do not match this order.");
+      }
+
+      if (payment.status === "failed" || payment.status === "refunded") {
+        logServerError("security.razorpay.callback_payment_not_captured", {
+          razorpay_order_id,
+          status: payment.status,
+        });
+        return checkoutErrorRedirect(request, "Payment was not completed. Please try again.");
+      }
+
+      if (payment.status === "captured") {
         await prisma.order.updateMany({
           where: {
             id: existingOrder.id,
@@ -106,10 +105,11 @@ export async function POST(request: Request) {
             gatewayPaymentId: razorpay_payment_id,
           },
         });
+        isCapturedOrPaid = true;
       }
     } catch (fetchErr) {
       logServerError("security.razorpay.callback_fetch_warning", fetchErr);
-      // Fallback: If signature verified, mark paid
+      // Fallback: Signature was cryptographically verified against our Razorpay order
       await prisma.order.updateMany({
         where: {
           id: existingOrder.id,
@@ -122,18 +122,16 @@ export async function POST(request: Request) {
           gatewayPaymentId: razorpay_payment_id,
         },
       });
+      isCapturedOrPaid = true;
     }
 
-    // Smoothly redirect user to their completed order confirmation page
-    return NextResponse.redirect(
-      new URL(`/order/${existingOrder.orderNumber}?payment=success`, request.url),
-      { status: 303 }
-    );
+    // Smoothly redirect user to their order confirmation page
+    const orderPath = isCapturedOrPaid
+      ? `/order/${existingOrder.orderNumber}?payment=success`
+      : `/order/${existingOrder.orderNumber}`;
+    return redirectToAppPath(request, orderPath, 303);
   } catch (error: unknown) {
     logServerError("security.razorpay.callback_exception", error);
-    return NextResponse.redirect(
-      new URL("/checkout?error=" + encodeURIComponent("An error occurred while confirming your payment."), request.url),
-      { status: 303 }
-    );
+    return checkoutErrorRedirect(request, "An error occurred while confirming your payment.");
   }
 }

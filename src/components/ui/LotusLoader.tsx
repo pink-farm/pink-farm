@@ -30,7 +30,7 @@ export async function preloadLotusBlob(): Promise<Blob | null> {
   if (typeof window === "undefined") return null;
   if (cachedLotusBlob) return cachedLotusBlob;
   if (!blobFetchPromise) {
-    blobFetchPromise = fetch("/images/lotus-loader.webp")
+    blobFetchPromise = fetch("/images/lotus-loader.webp", { cache: "force-cache" })
       .then((res) => (res.ok ? res.blob() : null))
       .then((blob) => {
         if (blob) cachedLotusBlob = blob;

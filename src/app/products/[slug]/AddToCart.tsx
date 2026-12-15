@@ -93,7 +93,7 @@ export function AddToCart({ product, variants }: { product: Product; variants: V
 
   const currentPrice = selectedVariant ? (selectedVariant.price ?? 0) : (product.basePrice ?? 0);
   const currentStock = selectedVariant ? (selectedVariant.stockQuantity ?? 0) : (product.stockQuantity ?? 0);
-  const maxQty = 10;
+  const maxQty = currentStock > 0 ? Math.min(10, currentStock) : 10;
   
   const isOutOfStock = !product.isAvailable || (selectedVariant && !selectedVariant.isAvailable) || currentStock <= 0;
   const isDisabled = isOutOfStock || !isAcceptingOrders;

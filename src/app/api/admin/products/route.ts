@@ -5,6 +5,7 @@ import { requireAdminSession } from "@/lib/auth";
 import { isSameOriginMutation, readBoundedJson } from "@/lib/request-security.mjs";
 import { AdminProductInputError, classifyAdminProductError } from "@/lib/admin-product-errors.mjs";
 import { getStoreProducts } from "@/lib/defaultProducts";
+import { normalizeImageUrl, isValidImageUrl } from "@/lib/imageUrl.mjs";
 
 export async function GET() {
   if (!(await requireAdminSession())) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -17,21 +18,37 @@ function parseProduct(body: Record<string, unknown>) {
   const slug = String(body.slug ?? "").trim().toLowerCase();
   const sku = String(body.sku ?? "").trim().toUpperCase();
   const category = String(body.category ?? "").trim();
-  const imageUrl = String(body.imageUrl ?? "").trim();
+  const imageUrl = normalizeImageUrl(String(body.imageUrl ?? ""));
   const basePrice = Number(body.basePrice);
   const stockQuantity = Number(body.stockQuantity);
   if (!name || !slug || !sku || !category || !imageUrl || !Number.isInteger(basePrice) || basePrice < 0 || !Number.isInteger(stockQuantity) || stockQuantity < 0) {
     throw new AdminProductInputError("Name, slug, SKU, category, image, valid price, and non-negative inventory are required.");
   }
+  if (!isValidImageUrl(imageUrl)) throw new AdminProductInputError("Product image must be a valid URL, path starting with /, or uploaded image.");
   if (imageUrl.startsWith("data:") && imageUrl.length > 3_500_000) throw new AdminProductInputError("Please choose an image smaller than 2.5 MB.");
   const original = body.originalPrice === "" || body.originalPrice == null ? null : Number(body.originalPrice);
   if (original !== null && (!Number.isInteger(original) || original < 0)) throw new AdminProductInputError("Original price must be a valid amount.");
   const additionalImages = (() => {
     if (Array.isArray(body.additionalImages)) {
-      return JSON.stringify(body.additionalImages.filter((img) => typeof img === "string" && img.trim().length > 0));
+      return JSON.stringify(
+        body.additionalImages
+          .map((img) => (typeof img === "string" ? normalizeImageUrl(img) : ""))
+          .filter(isValidImageUrl),
+      );
     }
     if (typeof body.additionalImages === "string" && body.additionalImages.trim()) {
-      return body.additionalImages.trim();
+      try {
+        const parsed = JSON.parse(body.additionalImages.trim());
+        if (Array.isArray(parsed)) {
+          return JSON.stringify(
+            parsed
+              .map((img) => (typeof img === "string" ? normalizeImageUrl(img) : ""))
+              .filter(isValidImageUrl),
+          );
+        }
+      } catch {
+        // Ignore malformed additionalImages JSON
+      }
     }
     return "[]";
   })();

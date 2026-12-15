@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2, Truck, ExternalLink, X, Check, Edit3, ArrowRight } from "lucide-react";
+import { Loader2, Truck, ExternalLink, X, Check, Edit3 } from "lucide-react";
 import { resolveTrackingUrl } from "@/lib/tracking";
 
 interface Props {

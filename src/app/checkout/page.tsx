@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { CheckoutClient } from "./CheckoutClient";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
@@ -19,7 +20,9 @@ export default function CheckoutPage() {
 
       <h1 className="font-serif text-3xl md:text-4xl text-brand-green mb-10">Checkout</h1>
       
-      <CheckoutClient />
+      <Suspense fallback={<div className="py-12 text-center text-sm font-semibold text-brand-green">Loading checkout...</div>}>
+        <CheckoutClient />
+      </Suspense>
     </div>
   );
 }

@@ -16,13 +16,15 @@ export function Navbar() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const pathname = usePathname();
-  const cartItems = useCartStore((state) => state.items);
-  const cartCount = cartItems.reduce((acc, item) => acc + item.quantity, 0);
+  const cartCount = useCartStore((state) =>
+    state.items.reduce((acc, item) => acc + item.quantity, 0),
+  );
 
   const announcementText = useSettingsStore((state) => state.announcementText);
   const isAcceptingOrders = useSettingsStore((state) => state.isAcceptingOrders);
   const storeName = useSettingsStore((state) => state.storeName);
-  const customer = useCustomerStore();
+  const customerIsLoggedIn = useCustomerStore((state) => state.isLoggedIn);
+  const customerName = useCustomerStore((state) => state.profile.name);
 
   const mounted = useHydrated();
   const isAdmin = useSessionStore((state) => state.isAdmin);
@@ -132,7 +134,7 @@ export function Navbar() {
                 width={180} 
                 height={180} 
                 sizes="(max-width: 640px) 56px, (max-width: 768px) 75px, 95px"
-                priority
+                loading="eager"
                 className={`object-contain -translate-y-[5%] group-hover:scale-110 transition-transform duration-300 drop-shadow-sm -mr-1 md:-mr-2 ${
                   scrolled ? "w-[48px] h-[48px] sm:w-[65px] sm:h-[65px] md:w-[75px] md:h-[75px]" : "w-[56px] h-[56px] sm:w-[75px] sm:h-[75px] md:w-[95px] md:h-[95px]"
                 }`}
@@ -196,11 +198,11 @@ export function Navbar() {
             </Link>
             
             {(() => {
-              const isLoggedIn = mounted ? customer.isLoggedIn : false;
+              const isLoggedIn = mounted ? customerIsLoggedIn : false;
               const userHref = isLoggedIn ? "/account" : isAdmin ? "/admin/settings" : "/login";
               const userTitle = isLoggedIn
-                ? customer.profile.name
-                  ? `My Account (${customer.profile.name})`
+                ? customerName
+                  ? `My Account (${customerName})`
                   : "My Account"
                 : isAdmin
                 ? "Admin Settings (Logged In)"
@@ -274,8 +276,8 @@ export function Navbar() {
                 { name: "Contact", path: "/contact" },
                 ...(mounted && isAdmin ? [{ name: "⚙️ Admin Settings Panel", path: "/admin/settings" }] : []),
                 { 
-                  name: (mounted && customer.isLoggedIn) ? "My Account & Orders" : "Sign In / Register", 
-                  path: (mounted && customer.isLoggedIn) ? "/account" : "/login" 
+                  name: (mounted && customerIsLoggedIn) ? "My Account & Orders" : "Sign In / Register", 
+                  path: (mounted && customerIsLoggedIn) ? "/account" : "/login" 
                 }
               ].map((link) => (
                 <Link 

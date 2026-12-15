@@ -5,6 +5,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { ArrowRight } from "lucide-react";
 import { motion } from "framer-motion";
+import { getSafeImageSrc, shouldUnoptimizeImage } from "@/lib/imageUrl.mjs";
 interface HeroSectionProps {
   storeSettings?: {
     heroMainImage?: string | null;
@@ -181,15 +182,20 @@ export function HeroSection({ storeSettings }: HeroSectionProps) {
               {/* 3. Main Image Container (Landscape 1000 × 800, signature arched top-right corner, soft pink rim) */}
               <div className="relative z-10 w-full aspect-[5/4] rounded-tl-[1.75rem] rounded-tr-[4.75rem] rounded-br-[1.75rem] rounded-bl-[1.75rem] sm:rounded-tl-[2.25rem] sm:rounded-tr-[6.5rem] sm:rounded-br-[2.25rem] sm:rounded-bl-[2.25rem] overflow-hidden border-[2.5px] sm:border-[3px] border-[#FCE8ED] shadow-[0_20px_50px_-10px_rgba(230,170,185,0.15)] ring-1 ring-white/70 group bg-[#FFF8FA]">
                 <div className="relative w-full h-full overflow-hidden">
-                  <Image
-                    src={heroImages.main}
-                    alt="Pink Farm Premium Artisanal Roasted Makhana in handcrafted bowl"
-                    fill
-                    sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 510px"
-                    priority
-                    className="object-cover transition-transform duration-700 ease-out group-hover:scale-105"
-                    unoptimized={Boolean(heroImages.main.startsWith("data:") || heroImages.main.startsWith("/api/media/"))}
-                  />
+                  {(() => {
+                    const resolvedHeroMain = getSafeImageSrc(heroImages.main, "/images/makhana_sig.jpg");
+                    return (
+                      <Image
+                        src={resolvedHeroMain}
+                        alt="Pink Farm Premium Artisanal Roasted Makhana in handcrafted bowl"
+                        fill
+                        sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 510px"
+                        priority
+                        className="object-cover transition-transform duration-700 ease-out group-hover:scale-105"
+                        unoptimized={shouldUnoptimizeImage(resolvedHeroMain)}
+                      />
+                    );
+                  })()}
                   {/* Subtle Luxury Gradient Overlay */}
                   <div className="absolute inset-0 bg-gradient-to-t from-black/15 via-transparent to-white/10 pointer-events-none" />
                 </div>
@@ -198,14 +204,19 @@ export function HeroSection({ storeSettings }: HeroSectionProps) {
               {/* 4. Secondary Image Container (Nearly square 400 × 400, overlapping bottom-left corner) */}
               <div className="absolute -bottom-3.5 -left-2.5 sm:-bottom-6 sm:-left-6 md:-bottom-7 md:-left-7 w-[36%] sm:w-[32%] aspect-square rounded-[1.25rem] sm:rounded-[1.85rem] overflow-hidden border-[2.5px] sm:border-[3px] border-[#FCE8ED] shadow-[0_14px_30px_rgba(120,60,75,0.08)] sm:shadow-[0_18px_38px_rgba(120,60,75,0.10)] ring-1 ring-white/80 z-20 group bg-[#FFF8FA]">
                 <div className="relative w-full h-full overflow-hidden">
-                  <Image
-                    src={heroImages.secondary}
-                    alt="Artisanal organic lotus harvest held by farm growers"
-                    fill
-                    sizes="(max-width: 640px) 130px, (max-width: 768px) 150px, 180px"
-                    className="object-cover transition-transform duration-700 ease-out group-hover:scale-105"
-                    unoptimized={Boolean(heroImages.secondary.startsWith("data:") || heroImages.secondary.startsWith("/api/media/"))}
-                  />
+                  {(() => {
+                    const resolvedHeroSecondary = getSafeImageSrc(heroImages.secondary, "/images/ghee.jpg");
+                    return (
+                      <Image
+                        src={resolvedHeroSecondary}
+                        alt="Artisanal organic lotus harvest held by farm growers"
+                        fill
+                        sizes="(max-width: 640px) 130px, (max-width: 768px) 150px, 180px"
+                        className="object-cover transition-transform duration-700 ease-out group-hover:scale-105"
+                        unoptimized={shouldUnoptimizeImage(resolvedHeroSecondary)}
+                      />
+                    );
+                  })()}
                   {/* Subtle Light Reflection */}
                   <div className="absolute inset-0 bg-gradient-to-tr from-black/15 via-transparent to-white/20 pointer-events-none" />
                 </div>

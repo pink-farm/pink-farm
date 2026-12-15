@@ -2,11 +2,11 @@ import { Suspense } from "react";
 import { ProductListClient } from "./ProductListClient";
 import { FadeIn } from "@/components/ui/MotionWrappers";
 import ComboBuilder from "@/components/products/ComboBuilder";
-import { getCachedStoreProducts, getCachedStoreSettings } from "@/lib/cachedStore";
+import { getCachedPublicStoreSettings, getCachedStoreProducts } from "@/lib/cachedStore";
 import { pickComboProductData, pickProductCardData } from "@/lib/mediaUrl";
 
 export default async function ProductsPage() {
-  const [allProducts, settings] = await Promise.all([getCachedStoreProducts(false), getCachedStoreSettings()]);
+  const [allProducts, settings] = await Promise.all([getCachedStoreProducts(false), getCachedPublicStoreSettings()]);
   const products = allProducts.filter((p) => p.isAvailable !== false);
   const cardProducts = products.map(pickProductCardData);
   const comboProducts = products.map(pickComboProductData);

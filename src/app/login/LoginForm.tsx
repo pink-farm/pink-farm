@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { useCustomerStore } from "@/store/customerStore";
+import { useSessionStore } from "@/store/sessionStore";
 import { Mail, ShieldAlert, Settings, User, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { PasswordInput } from "@/components/ui/PasswordInput";
@@ -68,6 +69,7 @@ export function LoginForm() {
 
   const finishCustomerSignIn = (customer: { name: string; email: string; phone?: string | null }) => {
     loginCustomer({ name: customer.name, email: customer.email, phone: customer.phone || "" });
+    useSessionStore.getState().setSession({ isCustomer: true });
     let destination = "/account";
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
@@ -85,6 +87,7 @@ export function LoginForm() {
   };
 
   const enterAdminWorkspace = async () => {
+    useSessionStore.getState().setSession({ isAdmin: true });
     if (typeof window !== "undefined" && window.pinkfarmNavigate) {
       window.pinkfarmNavigate("/admin");
     } else {
@@ -384,6 +387,7 @@ export function LoginForm() {
                         method: "POST",
                         headers: { "Content-Type": "application/json" },
                       });
+                      useSessionStore.getState().setSession({ isAdmin: false });
                       setIsAdminLoggedIn(false);
                       if (typeof window !== "undefined") {
                         window.location.replace("/login");

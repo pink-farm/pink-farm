@@ -8,11 +8,12 @@ import { FadeIn } from "@/components/ui/MotionWrappers";
 import { ProductBadges } from "@/components/products/ProductHighlightBadges";
 import { ProductImageGallery, ProductDescriptionGallery } from "@/components/products/ProductImageGallery";
 import {
+  getCachedPublicStoreSettings,
   getCachedStoreProductBySlug,
   getCachedStoreProducts,
-  getCachedStoreSettings,
 } from "@/lib/cachedStore";
 import { logServerError } from "@/lib/server-log.mjs";
+import { normalizeImageUrl, isValidImageUrl } from "@/lib/imageUrl.mjs";
 
 export async function generateStaticParams() {
   const products = await getCachedStoreProducts(false);
@@ -58,18 +59,6 @@ function safeDecodeSlug(slug: string): string {
   }
 }
 
-function isValidImageSrc(src: unknown): src is string {
-  if (typeof src !== "string") return false;
-  const trimmed = src.trim();
-  if (!trimmed) return false;
-  return (
-    trimmed.startsWith("/") ||
-    trimmed.startsWith("https://") ||
-    trimmed.startsWith("http://") ||
-    trimmed.startsWith("data:image/")
-  );
-}
-
 async function ProductDetailContent({
   params,
 }: {
@@ -86,7 +75,7 @@ async function ProductDetailContent({
   try {
     [product, settings] = await Promise.all([
       getCachedStoreProductBySlug(decodedSlug),
-      getCachedStoreSettings(),
+      getCachedPublicStoreSettings(),
     ]);
   } catch (error) {
     logServerError("storefront.product.load_failed", error);
@@ -104,13 +93,16 @@ async function ProductDetailContent({
     try {
       const parsed = JSON.parse(product.additionalImages);
       if (Array.isArray(parsed)) {
-        additionalImages = parsed.filter(isValidImageSrc).map((img) => img.trim());
+        additionalImages = parsed
+          .map((img) => normalizeImageUrl(typeof img === "string" ? img : ""))
+          .filter(isValidImageUrl);
       }
     } catch {
       additionalImages = [];
     }
   }
-  const primaryImage = isValidImageSrc(product.imageUrl) ? product.imageUrl.trim() : null;
+  const normalizedPrimary = normalizeImageUrl(product.imageUrl);
+  const primaryImage = isValidImageUrl(normalizedPrimary) ? normalizedPrimary : null;
   const allImages = [primaryImage, ...additionalImages].filter((img): img is string => Boolean(img));
   const variants = Array.isArray(product.variants) ? product.variants : [];
   const safeName = product.name.trim();

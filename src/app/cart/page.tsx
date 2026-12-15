@@ -10,6 +10,7 @@ import { useHydrated } from "@/lib/use-hydrated";
 import { motion, AnimatePresence } from "framer-motion";
 import { ScaleOnTap, FadeIn, ShimmerSheen } from "@/components/ui/MotionWrappers";
 import { formatPrice } from "@/lib/utils";
+import { getSafeImageSrc, shouldUnoptimizeImage } from "@/lib/imageUrl.mjs";
 import { CuteAnimatedGiftIcon } from "@/components/checkout/CuteSurpriseGift";
 import { useCustomerStore } from "@/store/customerStore";
 import { CouponCodeSection } from "@/components/checkout/CouponCodeSection";
@@ -74,14 +75,19 @@ export default function CartPage() {
               >
                 <div className="w-24 h-24 sm:w-32 sm:h-32 rounded-xl bg-brand-cream relative overflow-hidden flex-shrink-0">
                   {item.imageUrl ? (
-                    <Image
-                      src={item.imageUrl}
-                      alt={item.name}
-                      fill
-                      sizes="(max-width: 640px) 96px, 128px"
-                      unoptimized={Boolean(item.imageUrl?.startsWith("data:") || item.imageUrl?.startsWith("/api/media/"))}
-                      className="object-cover"
-                    />
+                    (() => {
+                      const resolvedSrc = getSafeImageSrc(item.imageUrl);
+                      return (
+                        <Image
+                          src={resolvedSrc}
+                          alt={item.name}
+                          fill
+                          sizes="(max-width: 640px) 96px, 128px"
+                          unoptimized={shouldUnoptimizeImage(resolvedSrc)}
+                          className="object-cover"
+                        />
+                      );
+                    })()
                   ) : (
                     <div className="absolute inset-0 flex items-center justify-center text-xs text-brand-green/30">Image</div>
                   )}

@@ -2,28 +2,24 @@
 
 import { useState, useRef } from "react";
 import Image from "next/image";
-import { ChevronLeft, ChevronRight, Sparkles, Image as ImageIcon } from "lucide-react";
+import { ChevronLeft, ChevronRight, Image as ImageIcon } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
+import { normalizeImageUrl, isValidImageUrl, shouldUnoptimizeImage } from "@/lib/imageUrl.mjs";
 
 interface ProductImageGalleryProps {
   images: string[];
   productName: string;
 }
 
-function isValidImageSrc(src: unknown): src is string {
-  if (typeof src !== "string") return false;
-  const trimmed = src.trim();
-  if (!trimmed) return false;
-  return (
-    trimmed.startsWith("/") ||
-    trimmed.startsWith("https://") ||
-    trimmed.startsWith("http://") ||
-    trimmed.startsWith("data:image/")
-  );
+function getNormalizedValidImages(images: string[]): string[] {
+  if (!Array.isArray(images)) return [];
+  return images
+    .map((img) => normalizeImageUrl(typeof img === "string" ? img : ""))
+    .filter(isValidImageUrl);
 }
 
 export function ProductImageGallery({ images, productName }: ProductImageGalleryProps) {
-  const validImages = Array.isArray(images) ? images.filter(isValidImageSrc).map((img) => img.trim()) : [];
+  const validImages = getNormalizedValidImages(images);
   const safeImages = validImages.length > 0 ? validImages : ["/images/makhana_sig.jpg"];
   const [currentIndex, setCurrentIndex] = useState(0);
   const [touchStart, setTouchStart] = useState<number | null>(null);
@@ -80,7 +76,7 @@ export function ProductImageGallery({ images, productName }: ProductImageGallery
               className="object-cover"
               priority={currentIndex === 0}
               sizes="(max-width: 768px) 100vw, 400px"
-              unoptimized={Boolean(safeImages[currentIndex].startsWith("data:") || safeImages[currentIndex].startsWith("/api/media/"))}
+              unoptimized={shouldUnoptimizeImage(safeImages[currentIndex])}
             />
           </motion.div>
         </AnimatePresence>
@@ -148,7 +144,7 @@ export function ProductImageGallery({ images, productName }: ProductImageGallery
                   fill
                   sizes="64px"
                   className="object-cover"
-                  unoptimized={Boolean(img.startsWith("data:") || img.startsWith("/api/media/"))}
+                  unoptimized={shouldUnoptimizeImage(img)}
                 />
               </button>
             );
@@ -163,7 +159,7 @@ export function ProductImageGallery({ images, productName }: ProductImageGallery
  * Scrollable carousel gallery inside Product Description section (Amazon/Flipkart A+ content style)
  */
 export function ProductDescriptionGallery({ images, productName }: ProductImageGalleryProps) {
-  const validImages = Array.isArray(images) ? images.filter(isValidImageSrc).map((img) => img.trim()) : [];
+  const validImages = getNormalizedValidImages(images);
   const safeImages = validImages.length > 1 ? validImages : [];
   const scrollRef = useRef<HTMLDivElement>(null);
 

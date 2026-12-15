@@ -5,6 +5,7 @@ import {
   getCustomerCartPersistenceRevision,
   initializeCustomerCartPersistence,
 } from "@/store/cartStore";
+import { useCustomerStore } from "@/store/customerStore";
 import { useSessionStore } from "@/store/sessionStore";
 
 /** Keep carts in memory for guests and persist them only during customer sessions. */
@@ -17,6 +18,9 @@ export function CartPersistenceSync() {
     ensureSession()
       .then((session) => {
         if (!session) throw new Error("Could not confirm customer session");
+        if (session.isCustomer !== true && useCustomerStore.getState().isLoggedIn) {
+          useCustomerStore.getState().logoutCustomer();
+        }
         initializeCustomerCartPersistence(session.isCustomer === true, bootstrapRevision);
       })
       .catch(() => {
