@@ -6,11 +6,13 @@ import { Printer, X } from "lucide-react";
 
 export function AdminSlipAction({
   orderId,
+  adminOrderId,
   paymentStatus,
   fulfillmentStatus,
   compact = false,
 }: {
   orderId: string;
+  adminOrderId?: string | null;
   paymentStatus: string;
   fulfillmentStatus: string;
   compact?: boolean;
@@ -19,7 +21,8 @@ export function AdminSlipAction({
   const normalizedPayment = paymentStatus.toUpperCase();
   const normalizedFulfillment = fulfillmentStatus.toUpperCase();
   const isCancelled = normalizedFulfillment === "CANCELLED";
-  const canPrint = normalizedPayment === "PAID" && !isCancelled;
+  const hasOrderId = Boolean(adminOrderId && adminOrderId.trim());
+  const canPrint = normalizedPayment === "PAID" && !isCancelled && hasOrderId;
 
   useEffect(() => {
     if (!showUnavailableDialog) return;
@@ -68,11 +71,13 @@ export function AdminSlipAction({
             <p className="mt-2 text-sm leading-6 text-brand-charcoal/75">
               {isCancelled
                 ? "This order was cancelled, so its dispatch slip cannot be generated."
-                : normalizedPayment === "PENDING"
-                  ? "Payment is still pending. The dispatch slip can be generated after payment is confirmed."
-                  : normalizedPayment === "CANCELLED" || normalizedPayment === "CANCELED"
-                    ? "This payment was cancelled, so the dispatch slip cannot be generated."
-                    : `Payment is ${paymentStatus.toLowerCase()}. The dispatch slip can only be generated for paid orders.`}
+                : normalizedPayment !== "PAID"
+                  ? normalizedPayment === "PENDING"
+                    ? "Payment is still pending. The dispatch slip can be generated after payment is confirmed."
+                    : normalizedPayment === "CANCELLED" || normalizedPayment === "CANCELED"
+                      ? "This payment was cancelled, so the dispatch slip cannot be generated."
+                      : `Payment is ${paymentStatus.toLowerCase()}. The dispatch slip can only be generated for paid orders.`
+                  : "Please input and save an Order ID for this order first. Once saved, the dispatch slip and receipt will be generated."}
             </p>
             <button type="button" onClick={() => setShowUnavailableDialog(false)} className="mt-5 w-full rounded-xl bg-brand-green px-4 py-3 text-sm font-bold text-white transition hover:bg-brand-green-light">Got it</button>
           </section>

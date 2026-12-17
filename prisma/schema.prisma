@@ -59,7 +59,8 @@ model ProductVariant {
 
 model Order {
   id               String      @id @default(auto()) @map("_id") @db.ObjectId
-  orderNumber      String      @unique // e.g., PF-2026-00001
+  orderNumber      String      @unique // Internal checkout/URL reference, e.g., PF-2026-<uuid>
+  adminOrderId     String?     // Manually inputted by Admin; required before receipt/slip is generated
   customerName     String
   customerPhone    String
   customerId       String?     @db.ObjectId

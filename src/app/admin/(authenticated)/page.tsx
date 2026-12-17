@@ -14,6 +14,7 @@ export default async function AdminDashboard() {
     const [orders, products] = await Promise.all([
       prisma.order.findMany({
         orderBy: { createdAt: "desc" },
+        include: { items: true },
       }),
       prisma.product.findMany({
         include: { variants: true },
@@ -23,12 +24,19 @@ export default async function AdminDashboard() {
     serializedOrders = orders.map((o) => ({
       id: o.id,
       orderNumber: o.orderNumber,
+      adminOrderId: o.adminOrderId,
       customerName: o.customerName,
       customerPhone: o.customerPhone,
       totalAmount: o.totalAmount,
       paymentStatus: o.paymentStatus,
       fulfillmentStatus: o.fulfillmentStatus,
       createdAt: o.createdAt.toISOString(),
+      items: o.items.map((item) => ({
+        id: item.id,
+        productName: item.productName || "Product",
+        variantName: item.variantName,
+        quantity: item.quantity,
+      })),
     }));
 
     products.forEach((p) => {

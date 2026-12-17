@@ -5,6 +5,7 @@ import { CalendarDays, CheckCircle, Clock, ShoppingBag, SlidersHorizontal, X } f
 import type { Prisma } from "@prisma/client";
 import { FulfillmentStatusSelect } from "./FulfillmentStatusSelect";
 import { AdminSlipAction } from "./AdminSlipAction";
+import { OrderIdCell } from "./OrderIdCell";
 
 type Order = Prisma.OrderGetPayload<{ include: { items: true } }>;
 type RangeMode = "day" | "week" | "month" | "range";
@@ -48,6 +49,7 @@ export function OrdersTable({ orders }: { orders: Order[] }) {
   const [rangeTo, setRangeTo] = useState(() => localDateInputValue(new Date()));
   const [appliedRange, setAppliedRange] = useState<ReturnType<typeof getRange>>(null);
   const [appliedLabel, setAppliedLabel] = useState("");
+  const [orderIdOverrides, setOrderIdOverrides] = useState<Record<string, string>>({});
 
   const visibleOrders = useMemo(() => {
     if (!appliedRange) return orders;
@@ -158,33 +160,54 @@ export function OrdersTable({ orders }: { orders: Order[] }) {
               <tr className="border-b border-gray-200 bg-gray-50/70 text-xs uppercase tracking-wider text-gray-500">
                 <th className="px-6 py-4 font-semibold">Order ID</th>
                 <th className="px-6 py-4 font-semibold">Customer</th>
+                <th className="px-6 py-4 font-semibold">Ordered Items</th>
                 <th className="px-6 py-4 font-semibold">Date</th>
                 <th className="px-6 py-4 font-semibold">Payment</th>
                 <th className="px-6 py-4 font-semibold">Fulfillment</th>
-                <th className="px-6 py-4 text-right font-semibold">Amount</th>
+                <th className="px-6 py-4 text-right font-semibold">Price</th>
                 <th className="px-6 py-4 text-center font-semibold">Slip</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 text-sm">
-              {visibleOrders.map((order) => (
+              {visibleOrders.map((order) => {
+                const effectiveAdminOrderId = orderIdOverrides[order.id] ?? order.adminOrderId;
+                return (
                 <tr key={order.id} className="transition-colors hover:bg-gray-50/70">
-                  <td className="break-all px-6 py-4 font-bold text-brand-green">{order.orderNumber}</td>
-                  <td className="px-6 py-4"><div className="font-semibold text-gray-800">{order.customerName}</div><div className="text-xs text-gray-400">{order.customerPhone}</div></td>
-                  <td className="px-6 py-4 text-gray-500">{new Date(order.createdAt).toLocaleDateString()}</td>
+                  <td className="px-6 py-4">
+                    <OrderIdCell
+                      orderId={order.id}
+                      initialAdminOrderId={effectiveAdminOrderId}
+                      onUpdated={(newId) => setOrderIdOverrides((prev) => ({ ...prev, [order.id]: newId }))}
+                    />
+                  </td>
+                  <td className="px-6 py-4"><div className="font-semibold text-gray-800">{order.customerName}</div><div className="text-xs text-gray-500">{order.customerPhone}</div></td>
+                  <td className="px-6 py-4">
+                    <ul className="space-y-1 text-xs text-gray-700 min-w-[180px]">
+                      {order.items.map((item) => (
+                        <li key={item.id} className="leading-snug">
+                          <span className="font-bold text-gray-900">{item.quantity}×</span>{" "}
+                          <span className="font-medium">{item.productName || "Product"}</span>
+                          {item.variantName ? <span className="text-gray-500"> ({item.variantName})</span> : null}
+                        </li>
+                      ))}
+                    </ul>
+                  </td>
+                  <td className="px-6 py-4 text-gray-500 whitespace-nowrap">{new Date(order.createdAt).toLocaleDateString()}</td>
                   <td className="px-6 py-4">
                     <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold ${order.paymentStatus === "PAID" ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}`}>
                       {order.paymentStatus === "PAID" ? <CheckCircle size={12} /> : <Clock size={12} />}{order.paymentStatus}
                     </span>
                   </td>
-                  <td className="px-6 py-4"><FulfillmentStatusSelect orderId={order.id} orderNumber={order.orderNumber} customerName={order.customerName} initialStatus={order.fulfillmentStatus} initialTrackingNumber={order.trackingNumber} initialCarrierName={order.carrierName} initialTrackingUrl={order.trackingUrl} /></td>
-                  <td className="px-6 py-4 text-right font-bold text-gray-900">₹{(order.totalAmount / 100).toFixed(2)}</td>
+                  <td className="px-6 py-4"><FulfillmentStatusSelect orderId={order.id} orderNumber={effectiveAdminOrderId || order.orderNumber} customerName={order.customerName} initialStatus={order.fulfillmentStatus} initialTrackingNumber={order.trackingNumber} initialCarrierName={order.carrierName} initialTrackingUrl={order.trackingUrl} /></td>
+                  <td className="px-6 py-4 text-right font-bold text-gray-900 whitespace-nowrap">₹{(order.totalAmount / 100).toFixed(2)}</td>
                   <td className="px-6 py-4 text-center">
-                    <AdminSlipAction orderId={order.id} paymentStatus={order.paymentStatus} fulfillmentStatus={order.fulfillmentStatus} />
+                    <AdminSlipAction orderId={order.id} adminOrderId={effectiveAdminOrderId} paymentStatus={order.paymentStatus} fulfillmentStatus={order.fulfillmentStatus} />
                   </td>
                 </tr>
-              ))}
+                );
+              })}
               {visibleOrders.length === 0 && (
-                <tr><td colSpan={7} className="py-12 text-center text-gray-400"><ShoppingBag size={36} className="mx-auto mb-2 text-gray-300" />{appliedRange ? "No orders found in this date range. Try another date or clear the filter." : "No orders placed yet. New store orders will appear here automatically."}</td></tr>
+                <tr><td colSpan={8} className="py-12 text-center text-gray-400"><ShoppingBag size={36} className="mx-auto mb-2 text-gray-300" />{appliedRange ? "No orders found in this date range. Try another date or clear the filter." : "No orders placed yet. New store orders will appear here automatically."}</td></tr>
               )}
             </tbody>
           </table>

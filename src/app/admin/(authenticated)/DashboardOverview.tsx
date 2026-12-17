@@ -14,18 +14,26 @@ import {
 } from "lucide-react";
 import { OrderHistoryClearControl } from "./OrderHistoryClearControl";
 import { AdminSlipAction } from "./orders/AdminSlipAction";
+import { OrderIdCell } from "./orders/OrderIdCell";
 
 export type TimePeriod = "today" | "weekly" | "monthly" | "yearly" | "all";
 
 export interface SerializedOrder {
   id: string;
   orderNumber: string;
+  adminOrderId?: string | null;
   customerName: string;
   customerPhone: string;
   totalAmount: number;
   paymentStatus: string;
   fulfillmentStatus: string;
   createdAt: string;
+  items: {
+    id: string;
+    productName: string;
+    variantName: string | null;
+    quantity: number;
+  }[];
 }
 
 interface DashboardOverviewProps {
@@ -81,6 +89,7 @@ export function DashboardOverview({ initialOrders, lowStockCount }: DashboardOve
   // Read initial period from localStorage if available, default to "today" or "weekly"
   const [period, setPeriod] = useState<TimePeriod>("today");
   const [searchQuery, setSearchQuery] = useState("");
+  const [orderIdOverrides, setOrderIdOverrides] = useState<Record<string, string>>({});
 
   // Hydrate this client-only preference from URL/localStorage after mount.
   /* eslint-disable react-hooks/set-state-in-effect */
@@ -150,12 +159,17 @@ export function DashboardOverview({ initialOrders, lowStockCount }: DashboardOve
     if (!searchQuery.trim()) return ordersInPeriod;
     const q = searchQuery.toLowerCase().trim();
     return ordersInPeriod.filter(
-      (o) =>
-        o.orderNumber.toLowerCase().includes(q) ||
-        o.customerName.toLowerCase().includes(q) ||
-        o.customerPhone.toLowerCase().includes(q)
+      (o) => {
+        const effectiveId = (orderIdOverrides[o.id] ?? o.adminOrderId ?? "").toLowerCase();
+        return (
+          effectiveId.includes(q) ||
+          o.orderNumber.toLowerCase().includes(q) ||
+          o.customerName.toLowerCase().includes(q) ||
+          o.customerPhone.toLowerCase().includes(q)
+        );
+      }
     );
-  }, [ordersInPeriod, searchQuery]);
+  }, [ordersInPeriod, searchQuery, orderIdOverrides]);
 
   const activeOption = PERIOD_OPTIONS.find((opt) => opt.id === period) || PERIOD_OPTIONS[0];
 
@@ -418,24 +432,43 @@ export function DashboardOverview({ initialOrders, lowStockCount }: DashboardOve
               <tr className="border-b border-stone-100 text-xs font-bold text-stone-500 uppercase tracking-wider bg-stone-50/60">
                 <th className="py-3 px-5">Order #</th>
                 <th className="py-3 px-5">Customer</th>
+                <th className="py-3 px-5">Ordered Items</th>
                 <th className="py-3 px-5">Date &amp; Time</th>
                 <th className="py-3 px-5">Payment</th>
                 <th className="py-3 px-5">Fulfillment</th>
-                <th className="py-3 px-5 text-right">Total</th>
+                <th className="py-3 px-5 text-right">Price</th>
                 <th className="py-3 px-5 text-center">Slip</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100 text-sm">
-              {displayedOrders.map((order) => (
+              {displayedOrders.map((order) => {
+                const effectiveAdminOrderId = orderIdOverrides[order.id] ?? order.adminOrderId;
+                return (
                 <tr key={order.id} className="hover:bg-stone-50/80 transition-colors">
-                  <td className="py-3.5 px-5 font-mono font-bold text-brand-green text-xs break-all">
-                    {order.orderNumber}
+                  <td className="py-3.5 px-5">
+                    <OrderIdCell
+                      orderId={order.id}
+                      initialAdminOrderId={effectiveAdminOrderId}
+                      onUpdated={(newId) => setOrderIdOverrides((prev) => ({ ...prev, [order.id]: newId }))}
+                      compact
+                    />
                   </td>
                   <td className="py-3.5 px-5">
                     <p className="font-semibold text-stone-900 text-xs sm:text-sm">
                       {order.customerName}
                     </p>
-                    <p className="text-[11px] text-stone-400">{order.customerPhone}</p>
+                    <p className="text-[11px] text-stone-500">{order.customerPhone}</p>
+                  </td>
+                  <td className="py-3.5 px-5">
+                    <ul className="space-y-0.5 text-xs text-stone-700 min-w-[160px]">
+                      {order.items.map((item) => (
+                        <li key={item.id} className="leading-snug">
+                          <span className="font-bold text-stone-900">{item.quantity}×</span>{" "}
+                          <span>{item.productName}</span>
+                          {item.variantName ? <span className="text-stone-400"> ({item.variantName})</span> : null}
+                        </li>
+                      ))}
+                    </ul>
                   </td>
                   <td className="py-3.5 px-5 text-xs text-stone-600 whitespace-nowrap">
                     {new Date(order.createdAt).toLocaleDateString("en-IN", {
@@ -460,18 +493,19 @@ export function DashboardOverview({ initialOrders, lowStockCount }: DashboardOve
                       {order.fulfillmentStatus === "PROCESSING" ? "PENDING" : order.fulfillmentStatus}
                     </span>
                   </td>
-                  <td className="py-3.5 px-5 text-right font-bold text-stone-900 text-xs sm:text-sm">
+                  <td className="py-3.5 px-5 text-right font-bold text-stone-900 text-xs sm:text-sm whitespace-nowrap">
                     ₹{(order.totalAmount / 100).toFixed(2)}
                   </td>
                   <td className="py-3.5 px-5 text-center">
-                    <AdminSlipAction orderId={order.id} paymentStatus={order.paymentStatus} fulfillmentStatus={order.fulfillmentStatus} compact />
+                    <AdminSlipAction orderId={order.id} adminOrderId={effectiveAdminOrderId} paymentStatus={order.paymentStatus} fulfillmentStatus={order.fulfillmentStatus} compact />
                   </td>
                 </tr>
-              ))}
+                );
+              })}
 
               {displayedOrders.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="py-12 px-6 text-center">
+                  <td colSpan={8} className="py-12 px-6 text-center">
                     <div className="max-w-sm mx-auto space-y-3">
                       <div className="w-12 h-12 rounded-full bg-stone-100 text-stone-400 flex items-center justify-center mx-auto">
                         <ShoppingBag size={22} />

@@ -44,14 +44,17 @@ export default async function OrderSlipPage({
   }
 
   const isCancelled = order.fulfillmentStatus.toUpperCase() === "CANCELLED";
-  if (order.paymentStatus.toUpperCase() !== "PAID" || isCancelled) {
+  const adminOrderId = order.adminOrderId?.trim() || "";
+  if (order.paymentStatus.toUpperCase() !== "PAID" || isCancelled || !adminOrderId) {
     const unavailableMessage = isCancelled
       ? "This order was cancelled, so its dispatch slip cannot be generated."
-      : order.paymentStatus.toUpperCase() === "PENDING"
-        ? "Payment is still pending. The dispatch slip can be generated after payment is confirmed."
-        : order.paymentStatus.toUpperCase() === "CANCELLED" || order.paymentStatus.toUpperCase() === "CANCELED"
-          ? "This payment was cancelled, so the dispatch slip cannot be generated."
-          : `Payment is ${order.paymentStatus.toLowerCase()}. The dispatch slip can only be generated for paid orders.`;
+      : order.paymentStatus.toUpperCase() !== "PAID"
+        ? order.paymentStatus.toUpperCase() === "PENDING"
+          ? "Payment is still pending. The dispatch slip can be generated after payment is confirmed."
+          : order.paymentStatus.toUpperCase() === "CANCELLED" || order.paymentStatus.toUpperCase() === "CANCELED"
+            ? "This payment was cancelled, so the dispatch slip cannot be generated."
+            : `Payment is ${order.paymentStatus.toLowerCase()}. The dispatch slip can only be generated for paid orders.`
+        : "Order ID has not been assigned yet. Please input and save the Order ID on the Orders page to generate the dispatch slip.";
 
     return (
       <main className="mx-auto flex min-h-[70vh] max-w-xl items-center justify-center px-4 py-12">
@@ -79,7 +82,7 @@ export default async function OrderSlipPage({
   return (
     <div className="max-w-4xl mx-auto py-4 px-2 sm:px-4 text-gray-900 print:p-0 print:m-0 print:max-w-none">
       {/* Screen controls - hidden on print */}
-      <PrintControls orderNumber={order.orderNumber} />
+      <PrintControls orderNumber={adminOrderId} />
 
       {/* The Printable Package Receipt (Amazon / Flipkart Style) */}
       <div className="bg-white border-2 border-black p-5 sm:p-7 rounded-none shadow-sm print:border-2 print:border-black print:p-5 print:shadow-none print:m-0 print:max-w-none print:break-inside-avoid text-black">
@@ -114,7 +117,7 @@ export default async function OrderSlipPage({
             </span>
             <div className="mt-1 font-mono text-xs">
               <span className="text-gray-600">Order ID: </span>
-              <span className="font-extrabold text-sm text-black break-all">{order.orderNumber}</span>
+              <span className="font-extrabold text-sm text-black break-all">{adminOrderId}</span>
             </div>
             <div className="text-[10px] text-gray-600">
               {orderDate} at {orderTime}

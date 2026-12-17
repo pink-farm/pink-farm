@@ -7,6 +7,7 @@ import { getCustomerSession } from "@/lib/auth";
 import { canAccessOrderReference } from "@/lib/session-policy.mjs";
 import type { Prisma, StoreSettings } from "@prisma/client";
 import { logServerError } from "@/lib/server-log.mjs";
+import { connection } from "next/server";
 
 export const instant = false;
 
@@ -15,6 +16,7 @@ export default async function CustomerReceiptPage({
 }: {
   params: Promise<{ orderNumber: string }>;
 }) {
+  await connection();
   const { orderNumber } = await params;
 
   let order: Prisma.OrderGetPayload<{ include: { items: { include: { product: true } } } }> | null = null;
@@ -45,7 +47,8 @@ export default async function CustomerReceiptPage({
   const customerSession = await getCustomerSession();
   if (!canAccessOrderReference(orderNumber, customerSession?.userId, order.customerId)) notFound();
 
-  if (order.paymentStatus !== "PAID" || order.fulfillmentStatus === "CANCELLED") {
+  const adminOrderId = order.adminOrderId?.trim() || "";
+  if (order.paymentStatus !== "PAID" || order.fulfillmentStatus === "CANCELLED" || !adminOrderId) {
     return (
       <main className="mx-auto flex min-h-[55vh] max-w-xl items-center justify-center px-4 py-12 text-center">
         <div className="w-full rounded-3xl border border-amber-200 bg-white p-7 shadow-sm sm:p-10">
@@ -54,7 +57,9 @@ export default async function CustomerReceiptPage({
           <p className="mt-3 text-sm leading-6 text-brand-charcoal/75">
             {order.fulfillmentStatus === "CANCELLED"
               ? "This order was cancelled, so a payment receipt cannot be issued."
-              : "A receipt will be available after payment is completed and confirmed."}
+              : order.paymentStatus !== "PAID"
+                ? "A receipt will be available after payment is completed and confirmed."
+                : "Your Order ID has not been assigned yet. Once the store admin assigns your Order ID, your receipt will be generated here."}
           </p>
           <Link href={`/order/${encodeURIComponent(order.orderNumber)}`} className="mt-6 inline-flex min-h-11 items-center justify-center rounded-xl bg-brand-green px-5 py-3 text-sm font-bold text-white transition hover:bg-brand-green-light">
             Back to order details
@@ -79,7 +84,7 @@ export default async function CustomerReceiptPage({
     <div className="max-w-4xl mx-auto py-4 px-2 sm:px-4 text-gray-900 print:p-0 print:m-0 print:max-w-none">
       {/* Screen controls - hidden on print */}
       <PrintControls
-        orderNumber={order.orderNumber}
+        orderNumber={adminOrderId}
         backUrl={`/order/${order.orderNumber}`}
         backLabel="Back to Order Details"
       />
@@ -117,7 +122,7 @@ export default async function CustomerReceiptPage({
             </span>
             <div className="mt-1 font-mono text-xs">
               <span className="text-gray-600">Order ID: </span>
-              <span className="font-extrabold text-sm text-black break-all">{order.orderNumber}</span>
+              <span className="font-extrabold text-sm text-black break-all">{adminOrderId}</span>
             </div>
             <div className="text-[10px] text-gray-600">
               {orderDate} at {orderTime}

@@ -106,7 +106,14 @@ export default async function OrderPage({
       <div className="bg-brand-cream rounded-3xl p-5 sm:p-8 md:p-12 border border-brand-green-light/10 mb-8 min-w-0">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 sm:mb-8 border-b border-brand-green-light/20 pb-5 sm:pb-6 min-w-0">
           <div className="min-w-0 flex-1">
-            <h2 className="font-bold text-brand-green text-lg sm:text-xl break-all">Order #{order.orderNumber}</h2>
+            <h2 className="font-bold text-brand-green text-lg sm:text-xl break-all">
+              {order.adminOrderId?.trim() ? `Order #${order.adminOrderId.trim()}` : "Order ID: Pending Assignment"}
+            </h2>
+            {!order.adminOrderId?.trim() && (
+              <p className="text-xs text-amber-700 font-medium mt-0.5">
+                Your official Order ID will appear here once assigned by our team.
+              </p>
+            )}
             <p className="text-xs sm:text-sm opacity-70 mt-1">{new Date(order.createdAt).toLocaleDateString()}</p>
           </div>
           <div className="sm:text-right shrink-0">
@@ -243,6 +250,7 @@ export default async function OrderPage({
       <div className="flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-4">
         <ReceiptAction
           orderNumber={order.orderNumber}
+          adminOrderId={order.adminOrderId}
           paymentStatus={order.paymentStatus}
           fulfillmentStatus={order.fulfillmentStatus}
         />

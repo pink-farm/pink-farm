@@ -6,16 +6,19 @@ import { Printer, X } from "lucide-react";
 
 export function ReceiptAction({
   orderNumber,
+  adminOrderId,
   paymentStatus,
   fulfillmentStatus,
 }: {
   orderNumber: string;
+  adminOrderId?: string | null;
   paymentStatus: string;
   fulfillmentStatus: string;
 }) {
   const [showUnavailableDialog, setShowUnavailableDialog] = useState(false);
   const isCancelled = fulfillmentStatus.toUpperCase() === "CANCELLED";
-  const canPrint = paymentStatus.toUpperCase() === "PAID" && !isCancelled;
+  const hasOrderId = Boolean(adminOrderId && adminOrderId.trim());
+  const canPrint = paymentStatus.toUpperCase() === "PAID" && !isCancelled && hasOrderId;
 
   useEffect(() => {
     if (!showUnavailableDialog) return;
@@ -62,7 +65,9 @@ export function ReceiptAction({
             <p className="mt-2 text-sm leading-6 text-brand-charcoal/75">
               {isCancelled
                 ? "This order was cancelled, so a payment receipt cannot be printed."
-                : "Payment must be completed and confirmed before a receipt can be printed."}
+                : paymentStatus.toUpperCase() !== "PAID"
+                  ? "Payment must be completed and confirmed before a receipt can be printed."
+                  : "Your Order ID has not been assigned by our team yet. Once your Order ID is updated, your receipt will be generated automatically."}
             </p>
             <button type="button" onClick={() => setShowUnavailableDialog(false)} className="mt-5 w-full rounded-xl bg-brand-green px-4 py-3 text-sm font-bold text-white transition hover:bg-brand-green-light">
               Got it

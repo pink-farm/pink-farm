@@ -56,6 +56,9 @@ async function fetchCustomerProfile(): Promise<CustomerProfileResponse | null> {
 type AccountOrder = {
   id: string;
   orderNumber: string;
+  adminOrderId?: string | null;
+  customerName?: string;
+  customerPhone?: string;
   createdAt: string;
   totalAmount: number;
   paymentStatus: string;
@@ -303,7 +306,7 @@ export function CustomerAccountClient() {
               : o
           )
         );
-        setSaveSuccessMsg(`Order #${cancellingOrder.orderNumber} has been successfully cancelled.`);
+        setSaveSuccessMsg(`Order ${cancellingOrder.adminOrderId?.trim() ? `#${cancellingOrder.adminOrderId.trim()}` : ""} has been successfully cancelled.`);
         setCancellingOrder(null);
         setTimeout(() => setSaveSuccessMsg(null), 4000);
       } else {
@@ -388,7 +391,7 @@ export function CustomerAccountClient() {
       }
     });
 
-    setReorderSuccessMsg(`Added ${addedCount} items from order #${order.orderNumber} to your cart!`);
+    setReorderSuccessMsg(`Added ${addedCount} items${order.adminOrderId?.trim() ? ` from order #${order.adminOrderId.trim()}` : ""} to your cart!`);
     setTimeout(() => setReorderSuccessMsg(null), 4000);
   };
 
@@ -1161,7 +1164,15 @@ export function CustomerAccountClient() {
                               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-brand-green/10 min-w-0">
                                 <div className="min-w-0 flex-1">
                                   <div className="flex flex-wrap items-center gap-2 min-w-0">
-                                    <span className="font-bold text-brand-green text-sm sm:text-base break-all">#{order.orderNumber}</span>
+                                    {order.adminOrderId?.trim() ? (
+                                      <span className="font-bold text-brand-green text-sm sm:text-base break-all">
+                                        Order ID: #{order.adminOrderId.trim()}
+                                      </span>
+                                    ) : (
+                                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-xs font-bold text-amber-800">
+                                        Order ID: Pending Assignment
+                                      </span>
+                                    )}
                                     <span
                                       className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold border shrink-0 ${fulfillment.badgeClass}`}
                                     >
@@ -1169,7 +1180,10 @@ export function CustomerAccountClient() {
                                       <span>{fulfillment.label}</span>
                                     </span>
                                   </div>
-                                  <p className="text-xs text-brand-charcoal/60 mt-1">
+                                  <p className="text-xs text-brand-charcoal/75 mt-1 font-medium">
+                                    {order.customerName ? `${order.customerName}` : ""}{order.customerPhone ? ` • ${order.customerPhone}` : ""}
+                                  </p>
+                                  <p className="text-xs text-brand-charcoal/60 mt-0.5">
                                     Placed on {new Date(order.createdAt).toLocaleDateString("en-IN", {
                                       day: "numeric",
                                       month: "short",
@@ -1375,11 +1389,26 @@ export function CustomerAccountClient() {
                                     Reorder in 1-Click
                                   </button>
 
+                                  {order.adminOrderId?.trim() && order.paymentStatus === "PAID" && !isCancelled ? (
+                                    <Link
+                                      href={`/order/${order.orderNumber}/receipt`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="px-3.5 py-1.5 rounded-xl bg-brand-green text-white hover:bg-brand-green/90 font-bold text-xs flex items-center gap-1.5 transition-colors"
+                                    >
+                                      View Receipt <ExternalLink size={12} />
+                                    </Link>
+                                  ) : order.paymentStatus === "PAID" && !isCancelled ? (
+                                    <span className="px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 font-semibold text-xs">
+                                      Receipt Pending Order ID
+                                    </span>
+                                  ) : null}
+
                                   <Link
                                     href={`/order/${order.orderNumber}`}
                                     className="px-3.5 py-1.5 rounded-xl border border-brand-green/20 hover:bg-brand-green/5 text-brand-green font-bold text-xs flex items-center gap-1.5 transition-colors"
                                   >
-                                    View Receipt <ExternalLink size={12} />
+                                    Order Details <ExternalLink size={12} />
                                   </Link>
                                 </div>
                               </div>
@@ -1478,7 +1507,7 @@ export function CustomerAccountClient() {
               </div>
 
               <h3 className="font-serif text-lg sm:text-xl font-bold text-brand-green text-center mb-2 break-all">
-                Cancel Order #{cancellingOrder.orderNumber}?
+                Cancel Order{cancellingOrder.adminOrderId?.trim() ? ` #${cancellingOrder.adminOrderId.trim()}` : ""}?
               </h3>
 
               <p className="text-sm text-brand-charcoal/70 text-center mb-5 leading-relaxed">
