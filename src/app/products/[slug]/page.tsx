@@ -12,12 +12,19 @@ import {
   getCachedStoreProductBySlug,
   getCachedStoreProducts,
 } from "@/lib/cachedStore";
+import { FALLBACK_PRODUCTS } from "@/lib/defaultProducts";
 import { logServerError } from "@/lib/server-log.mjs";
 import { normalizeImageUrl, isValidImageUrl } from "@/lib/imageUrl.mjs";
 
 export async function generateStaticParams() {
   const products = await getCachedStoreProducts(false);
-  return products
+  const params = products
+    .filter((product) => typeof product.slug === "string" && product.slug.trim().length > 0)
+    .map((product) => ({ slug: product.slug.trim().toLowerCase() }));
+
+  if (params.length > 0) return params;
+
+  return FALLBACK_PRODUCTS
     .filter((product) => typeof product.slug === "string" && product.slug.trim().length > 0)
     .map((product) => ({ slug: product.slug.trim().toLowerCase() }));
 }
