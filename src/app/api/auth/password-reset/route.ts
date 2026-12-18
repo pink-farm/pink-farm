@@ -4,7 +4,7 @@ import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import bcrypt from "bcrypt";
 import { prisma } from "@/lib/db";
 import { ADMIN_EMAIL } from "@/lib/auth";
-import { consumeAuthRequestRateLimit, pruneAuthRateLimits } from "@/lib/rate-limit";
+import { clearAuthRequestRateLimit, consumeAuthRequestRateLimit, pruneAuthRateLimits } from "@/lib/rate-limit";
 import { isSameOriginMutation, readBoundedJson } from "@/lib/request-security.mjs";
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -36,6 +36,7 @@ async function sendResetCode(email: string, code: string, role: AccountRole) {
       textContent: `Your Pink Farm password reset code is ${code}. It expires in 10 minutes. If you did not request this, you can ignore this email.`,
       htmlContent: `<div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;padding:32px;color:#20342c;background:#fdfbf7"><p style="letter-spacing:3px;color:#9b7840;font-size:12px">PINK FARM · ${isAdmin ? "ADMIN SECURITY" : "ACCOUNT SECURITY"}</p><h2 style="font-family:Georgia,serif;color:#1a3c34">A fresh start, securely.</h2><p>Use this one-time code to reset your password:</p><p style="font-size:34px;font-weight:700;letter-spacing:9px;color:#1a3c34;background:#fff;padding:16px;border-radius:12px">${code}</p><p>This code expires in 10 minutes and can only be used once. If you did not request it, you can ignore this email.</p></div>`,
     }),
+    signal: AbortSignal.timeout(8000),
   });
   if (!delivery.ok) throw new Error(`Brevo returned status ${delivery.status}`);
 }
@@ -59,6 +60,22 @@ export async function POST(request: Request) {
     if (otpSecret.length < 32) return NextResponse.json({ error: "Secure email verification is not configured yet." }, { status: 503 });
     if (role === "admin" && email !== ADMIN_EMAIL) {
       return NextResponse.json({ error: "Admin password recovery is available only for the authorized admin email." }, { status: 403 });
+    }
+
+    const purpose = role === "admin" ? "admin_reset" : "customer_reset";
+    const code = typeof values.code === "string" ? values.code.trim() : "";
+    const password = typeof values.password === "string" ? values.password : "";
+    if (action === "verify") {
+      if (!/^\d{6}$/.test(code)) return NextResponse.json({ error: "Enter the 6-digit code from your email." }, { status: 400 });
+      if (password.length < 8 || password.length > 128) {
+        return NextResponse.json({ error: "Choose a password between 8 and 128 characters." }, { status: 400 });
+      }
+    } else {
+      const recent = await prisma.otpChallenge.findFirst({
+        where: { email, purpose, createdAt: { gt: new Date(Date.now() - 60_000) } },
+        select: { id: true },
+      });
+      if (recent) return NextResponse.json({ error: "Please wait a minute before requesting another code." }, { status: 429 });
     }
 
     try {
@@ -85,21 +102,14 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Email verification is not configured yet." }, { status: 503 });
       }
 
-      const recent = await prisma.otpChallenge.findFirst({
-        where: { email, createdAt: { gt: new Date(Date.now() - 60_000) } },
-        select: { id: true },
-      });
-      if (recent) return NextResponse.json({ error: "Please wait a minute before requesting another code." }, { status: 429 });
-
-      const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
-      const purpose = role === "admin" ? "admin_reset" : "customer_reset";
-      await prisma.otpChallenge.deleteMany({ where: { OR: [{ email }, { expiresAt: { lt: new Date() } }] } });
+      const newCode = String(randomInt(0, 1_000_000)).padStart(6, "0");
+      await prisma.otpChallenge.deleteMany({ where: { OR: [{ email, purpose }, { expiresAt: { lt: new Date() } }] } });
       const challenge = await prisma.otpChallenge.create({
-        data: { email, purpose, codeHash: hashCode(email, code), expiresAt: new Date(Date.now() + 10 * 60_000) },
+        data: { email, purpose, codeHash: hashCode(email, newCode), expiresAt: new Date(Date.now() + 10 * 60_000) },
         select: { id: true },
       });
       try {
-        await sendResetCode(email, code, role);
+        await sendResetCode(email, newCode, role);
       } catch (deliveryError) {
         await prisma.otpChallenge.delete({ where: { id: challenge.id } });
         logServerError("security.auth.password-reset.failed", deliveryError);
@@ -108,15 +118,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true, message });
     }
 
-    const code = typeof values.code === "string" ? values.code.trim() : "";
-    const password = typeof values.password === "string" ? values.password : "";
-    if (!/^\d{6}$/.test(code)) return NextResponse.json({ error: "Enter the 6-digit code from your email." }, { status: 400 });
-    if (password.length < 8 || password.length > 128) {
-      return NextResponse.json({ error: "Choose a password between 8 and 128 characters." }, { status: 400 });
-    }
     if (!account) return NextResponse.json({ error: "That reset request is no longer available. Request a new code." }, { status: 400 });
 
-    const purpose = role === "admin" ? "admin_reset" : "customer_reset";
     const challenge = await prisma.otpChallenge.findFirst({ where: { email, purpose }, orderBy: { createdAt: "desc" } });
     if (!challenge || challenge.expiresAt <= new Date() || challenge.attempts >= 5) {
       return NextResponse.json({ error: "This code has expired. Request a new one." }, { status: 400 });
@@ -144,7 +147,9 @@ export async function POST(request: Request) {
     } else {
       await prisma.customer.update({ where: { email }, data: { passwordHash } });
     }
-    await prisma.otpChallenge.deleteMany({ where: { email } });
+    await prisma.otpChallenge.deleteMany({ where: { email, purpose } });
+    await clearAuthRequestRateLimit(`password-reset-${role}-verify`, email);
+    await clearAuthRequestRateLimit(`password-reset-${role}-request`, email);
     return NextResponse.json({ success: true, message: "Your password has been updated. Sign in with your new password." });
   } catch (error) {
     logServerError("security.auth.password-reset.failed", error);

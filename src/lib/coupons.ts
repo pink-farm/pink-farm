@@ -23,7 +23,7 @@ export async function getCouponFailure(input: {
 
   if (coupon.firstOrderOnly && identityFilter) {
     const priorOrder = await prisma.order.findFirst({
-      where: { ...identityFilter, fulfillmentStatus: { not: "CANCELLED" } },
+      where: { ...identityFilter, fulfillmentStatus: { not: "CANCELLED" }, paymentStatus: { not: "FAILED" } },
       select: { id: true },
     });
     if (priorOrder) return "This coupon is only valid on your first order.";
@@ -31,7 +31,7 @@ export async function getCouponFailure(input: {
 
   if (coupon.perCustomerLimit !== null && identityFilter) {
     const count = await prisma.order.count({
-      where: { ...identityFilter, couponCode: coupon.code, fulfillmentStatus: { not: "CANCELLED" } },
+      where: { ...identityFilter, couponCode: coupon.code, fulfillmentStatus: { not: "CANCELLED" }, paymentStatus: { not: "FAILED" } },
     });
     if (count >= coupon.perCustomerLimit) return "You have already used this coupon the maximum number of times.";
   }

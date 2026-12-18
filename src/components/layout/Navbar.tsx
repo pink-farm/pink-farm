@@ -186,16 +186,19 @@ export function Navbar() {
               </Link>
             )}
 
-            <Link href="/products">
-              <motion.button 
-                whileHover={{ scale: 1.1 }} 
-                whileTap={{ scale: 0.95 }}
-                aria-label="Search" 
-                className="hover:text-brand-green-light transition-all duration-200"
+            <motion.div
+              whileHover={{ scale: 1.1 }}
+              whileTap={{ scale: 0.95 }}
+              className="inline-flex"
+            >
+              <Link
+                href="/products"
+                aria-label="Search"
+                className="hover:text-brand-green-light transition-all duration-200 inline-flex items-center justify-center"
               >
                 <Search size={22} strokeWidth={2.2} />
-              </motion.button>
-            </Link>
+              </Link>
+            </motion.div>
             
             {(() => {
               const isLoggedIn = mounted ? customerIsLoggedIn : false;

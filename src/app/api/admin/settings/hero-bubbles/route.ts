@@ -15,9 +15,15 @@ const MAX_IMAGE_LENGTH = 750_000;
 
 function isValidImage(value: unknown): value is string {
   if (typeof value !== "string" || value.length > MAX_IMAGE_LENGTH) return false;
-  return value.startsWith("/") ||
-    /^https:\/\//i.test(value) ||
-    /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(value);
+  if (value.startsWith("/") && !value.startsWith("//") && !value.startsWith("/\\")) return true;
+  if (/^https:\/\//i.test(value)) {
+    try {
+      return new URL(value).protocol === "https:";
+    } catch {
+      return false;
+    }
+  }
+  return /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(value);
 }
 
 export async function POST(request: Request) {
@@ -42,13 +48,18 @@ export async function POST(request: Request) {
   }
 
   try {
+    await prisma.storeSettings.upsert({
+      where: { id: "default" },
+      update: {},
+      create: { id: "default" },
+    });
     // Keep the write to one known settings field. MongoDB single-document updates
     // are atomic and this raw command avoids Prisma's model update path.
     const result = await prisma.$runCommandRaw({
       update: "StoreSettings",
       updates: [{
         q: { _id: "default" },
-        u: { $set: { [field]: body.image } },
+        u: { $set: { [field]: body.image }, $currentDate: { updatedAt: true } },
         upsert: false,
       }],
     });
@@ -59,7 +70,7 @@ export async function POST(request: Request) {
       }, { status: 409 });
     }
 
-    revalidateTag("store-settings", "max");
+    revalidateTag("store-settings", { expire: 0 });
     revalidatePath("/");
     revalidatePath("/admin/settings");
     return NextResponse.json({ success: true, position });

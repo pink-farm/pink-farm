@@ -45,6 +45,11 @@ export async function POST(request: Request) {
   }
 
   try {
+    await prisma.storeSettings.upsert({
+      where: { id: "default" },
+      update: {},
+      create: { id: "default" },
+    });
     const previous = await prisma.storeSettings.findUnique({
       where: { id: "default" },
       select: { heroVideo: true },
@@ -53,7 +58,7 @@ export async function POST(request: Request) {
       update: "StoreSettings",
       updates: [{
         q: { _id: "default" },
-        u: { $set: { heroVideo: body.video, heroVideoOpacity: opacity } },
+        u: { $set: { heroVideo: body.video, heroVideoOpacity: opacity }, $currentDate: { updatedAt: true } },
         upsert: false,
       }],
     });
@@ -76,7 +81,7 @@ export async function POST(request: Request) {
       }
     }
 
-    revalidateTag("store-settings", "max");
+    revalidateTag("store-settings", { expire: 0 });
     revalidatePath("/");
     revalidatePath("/admin/settings");
     return NextResponse.json({ success: true, video: body.video, opacity });

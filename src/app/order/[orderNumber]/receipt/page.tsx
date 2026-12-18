@@ -50,22 +50,24 @@ export default async function CustomerReceiptPage({
   const adminOrderId = order.adminOrderId?.trim() || "";
   if (order.paymentStatus !== "PAID" || order.fulfillmentStatus === "CANCELLED" || !adminOrderId) {
     return (
-      <main className="mx-auto flex min-h-[55vh] max-w-xl items-center justify-center px-4 py-12 text-center">
+      <div className="mx-auto flex min-h-[55vh] max-w-xl items-center justify-center px-4 py-12 text-center">
         <div className="w-full rounded-3xl border border-amber-200 bg-white p-7 shadow-sm sm:p-10">
           <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-full bg-amber-50 text-amber-700" aria-hidden="true">₹</div>
           <h1 className="font-serif text-2xl font-bold text-brand-green">Receipt unavailable</h1>
           <p className="mt-3 text-sm leading-6 text-brand-charcoal/75">
             {order.fulfillmentStatus === "CANCELLED"
               ? "This order was cancelled, so a payment receipt cannot be issued."
-              : order.paymentStatus !== "PAID"
-                ? "A receipt will be available after payment is completed and confirmed."
-                : "Your Order ID has not been assigned yet. Once the store admin assigns your Order ID, your receipt will be generated here."}
+              : order.paymentStatus === "REFUNDED"
+                ? "This order has been refunded, so a payment receipt is no longer active."
+                : order.paymentStatus !== "PAID"
+                  ? "A receipt will be available after payment is completed and confirmed."
+                  : "Your Order ID has not been assigned yet. Once the store admin assigns your Order ID, your receipt will be generated here."}
           </p>
           <Link href={`/order/${encodeURIComponent(order.orderNumber)}`} className="mt-6 inline-flex min-h-11 items-center justify-center rounded-xl bg-brand-green px-5 py-3 text-sm font-bold text-white transition hover:bg-brand-green-light">
             Back to order details
           </Link>
         </div>
-      </main>
+      </div>
     );
   }
 
@@ -218,7 +220,8 @@ export default async function CustomerReceiptPage({
             <span className="text-[9px] font-normal text-gray-600">All prices in INR (₹)</span>
           </div>
 
-          <table className="w-full text-left border-2 border-black border-collapse text-xs">
+          <div className="overflow-x-auto">
+          <table className="w-full min-w-[540px] text-left border-2 border-black border-collapse text-xs">
             <thead>
               <tr className="border-b-2 border-black bg-gray-100 print:bg-transparent text-[10px] font-bold uppercase">
                 <th className="py-1.5 px-2.5 w-8 text-center border-r border-black">#</th>
@@ -274,6 +277,7 @@ export default async function CustomerReceiptPage({
               </tr>
             </tbody>
           </table>
+          </div>
         </div>
 
         {/* Bill Summary Breakdown */}

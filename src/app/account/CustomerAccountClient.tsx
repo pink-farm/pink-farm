@@ -26,6 +26,7 @@ import {
   RotateCcw,
   Truck,
   AlertCircle,
+  AlertTriangle,
   Home,
   Briefcase,
   HelpCircle,
@@ -47,10 +48,11 @@ type CustomerProfileResponse = {
   preferences: { whatsappAlerts: boolean; smsUpdates: boolean; emailNewsletter: boolean; preferredDeliverySlot: "morning" | "evening" | "any"; deliveryNotes: string };
 };
 
-async function fetchCustomerProfile(): Promise<CustomerProfileResponse | null> {
-  const response = await fetch("/api/customer/profile");
-  if (!response.ok) return null;
-  return await response.json() as CustomerProfileResponse;
+async function fetchCustomerProfile(): Promise<{ data: CustomerProfileResponse | null; unauthorized: boolean }> {
+  const response = await fetch("/api/customer/profile", { cache: "no-store" });
+  if (response.status === 401) return { data: null, unauthorized: true };
+  if (!response.ok) return { data: null, unauthorized: false };
+  return { data: await response.json() as CustomerProfileResponse, unauthorized: false };
 }
 
 type AccountOrder = {
@@ -71,6 +73,7 @@ type AccountOrder = {
   items: {
     id: string;
     productId: string | null;
+    variantId?: string | null;
     variantName: string | null;
     productName: string | null;
     productSlug: string | null;
@@ -78,7 +81,16 @@ type AccountOrder = {
     quantity: number;
     unitPrice: number;
     subtotal: number;
-    product: { id: string; name: string; slug: string; imageUrl: string } | null;
+    product: {
+      id: string;
+      name: string;
+      slug: string;
+      imageUrl: string;
+      basePrice?: number;
+      isAvailable?: boolean;
+      stockQuantity?: number;
+      variants?: { id: string; name?: string; packSize?: string; price: number; isAvailable: boolean; stockQuantity: number }[];
+    } | null;
   }[];
 };
 
@@ -122,22 +134,24 @@ export function CustomerAccountClient() {
 
   const [activeTab, setActiveTab] = useState<AccountTab>("profile");
   const [saveSuccessMsg, setSaveSuccessMsg] = useState<string | null>(null);
+  const [saveErrorMsg, setSaveErrorMsg] = useState<string | null>(null);
   const mounted = useHydrated();
 
   const refreshCustomer = useCallback(async () => {
-    const data = await fetchCustomerProfile();
-    if (!data) return false;
-    hydrateCustomer({ profile: data.profile, addresses: data.addresses, preferences: data.preferences });
+    const result = await fetchCustomerProfile();
+    if (!result.data) return false;
+    hydrateCustomer({ profile: result.data.profile, addresses: result.data.addresses, preferences: result.data.preferences });
     return true;
   }, [hydrateCustomer]);
 
   useEffect(() => {
     let active = true;
-    fetchCustomerProfile().then((data) => {
+    fetchCustomerProfile().then((result) => {
       if (!active) return;
-      if (!data) { logoutCustomer(); return; }
-      hydrateCustomer({ profile: data.profile, addresses: data.addresses, preferences: data.preferences });
-    }).catch(() => { if (active) logoutCustomer(); });
+      if (result.unauthorized) { logoutCustomer(); return; }
+      if (!result.data) return;
+      hydrateCustomer({ profile: result.data.profile, addresses: result.data.addresses, preferences: result.data.preferences });
+    }).catch(() => { /* Keep existing state on transient network failure */ });
     return () => { active = false; };
   }, [hydrateCustomer, logoutCustomer]);
 
@@ -272,8 +286,13 @@ export function CustomerAccountClient() {
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSaveErrorMsg(null);
     const res = await fetch("/api/customer/profile", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: profileName, phone: profilePhone, dob: profileDob, gender: profileGender, dietaryPreferences: dietaryPrefs }) });
-    if (!res.ok) { setSaveSuccessMsg("Could not save your profile. Please try again."); return; }
+    if (!res.ok) {
+      setSaveErrorMsg("Could not save your profile. Please try again.");
+      setTimeout(() => setSaveErrorMsg(null), 4000);
+      return;
+    }
     customer.updateProfile({
       name: profileName,
       phone: profilePhone,
@@ -339,7 +358,12 @@ export function CustomerAccountClient() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(addressData),
     });
-    if (!response.ok) { setSaveSuccessMsg("Could not save this address. Check the details and try again."); return; }
+    if (!response.ok) {
+      setSaveErrorMsg("Could not save this address. Check the details and try again.");
+      setTimeout(() => setSaveErrorMsg(null), 4000);
+      return;
+    }
+    setSaveErrorMsg(null);
     await refreshCustomer();
     if (editingAddressId) {
       setSaveSuccessMsg("Address updated successfully!");
@@ -374,23 +398,38 @@ export function CustomerAccountClient() {
     if (!order.items || order.items.length === 0) return;
     let addedCount = 0;
     order.items.forEach((item) => {
-      if (item.product) {
-        addItem(
-          {
-            id: item.productId || item.product.id || "item-" + Math.random(),
-            name: item.product.name,
-            slug: item.product.slug || item.product.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
-            price: item.unitPrice,
-            imageUrl: item.product.imageUrl || "/images/makhana_sig.jpg",
-            variantName: item.variantName || undefined,
-            maxQuantity: 10,
-          },
-          item.quantity || 1
-        );
-        addedCount += item.quantity || 1;
-      }
+      const product = item.product;
+      if (!product || product.isAvailable === false) return;
+      const isComboLabel = typeof item.variantName === "string" && /^Combo \d{1,2}% OFF$/.test(item.variantName);
+      const matchedVariant = !isComboLabel && Array.isArray(product.variants)
+        ? (item.variantId ? product.variants.find((v) => v.id === item.variantId) : undefined) ??
+          (item.variantName ? product.variants.find((v) => v.name === item.variantName || v.packSize === item.variantName) : undefined)
+        : undefined;
+      if (matchedVariant && !matchedVariant.isAvailable) return;
+      const livePrice = matchedVariant ? matchedVariant.price : (product.basePrice ?? item.unitPrice);
+      const liveStock = matchedVariant ? matchedVariant.stockQuantity : (product.stockQuantity ?? 10);
+      if (liveStock <= 0) return;
+      addItem(
+        {
+          id: item.productId || product.id,
+          name: product.name,
+          slug: product.slug || product.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+          price: livePrice,
+          imageUrl: product.imageUrl || "/images/makhana_sig.jpg",
+          variantId: matchedVariant?.id,
+          variantName: isComboLabel ? (product.variants?.[0]?.packSize || undefined) : (matchedVariant?.packSize || matchedVariant?.name || item.variantName || undefined),
+          maxQuantity: Math.max(1, Math.min(10, liveStock)),
+        },
+        item.quantity || 1
+      );
+      addedCount += item.quantity || 1;
     });
 
+    if (addedCount === 0) {
+      setSaveErrorMsg("None of the items from this order are currently in stock.");
+      setTimeout(() => setSaveErrorMsg(null), 4000);
+      return;
+    }
     setReorderSuccessMsg(`Added ${addedCount} items${order.adminOrderId?.trim() ? ` from order #${order.adminOrderId.trim()}` : ""} to your cart!`);
     setTimeout(() => setReorderSuccessMsg(null), 4000);
   };
@@ -449,7 +488,13 @@ export function CustomerAccountClient() {
           <span className="text-brand-green font-bold">My Account & Customer Settings</span>
         </nav>
 
-        {/* Success Notifications */}
+        {/* Notifications */}
+        {saveErrorMsg && (
+          <div className="mb-6 p-4 bg-red-50 border border-red-200 text-red-800 rounded-2xl flex items-center gap-3 shadow-sm animate-fade-in-up">
+            <AlertTriangle className="w-5 h-5 text-red-600 shrink-0" />
+            <span className="font-semibold text-sm">{saveErrorMsg}</span>
+          </div>
+        )}
         {saveSuccessMsg && (
           <div className="mb-6 p-4 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-2xl flex items-center gap-3 shadow-sm animate-fade-in-up">
             <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
@@ -670,7 +715,7 @@ export function CustomerAccountClient() {
 
                     <div className="space-y-2">
                       <label className="text-xs font-bold text-brand-charcoal uppercase tracking-wider">
-                        Mobile Number (OTP Verified)
+                        Mobile Number
                       </label>
                       <div className="relative">
                         <input
@@ -680,9 +725,11 @@ export function CustomerAccountClient() {
                           onChange={(e) => setProfilePhone(e.target.value)}
                           className="w-full border border-brand-green/15 rounded-xl p-3.5 pr-24 bg-brand-cream/20 focus:bg-white focus:outline-none focus:border-brand-green text-sm font-medium transition-colors"
                         />
-                        <span className="absolute right-3 top-1/2 -translate-y-1/2 bg-emerald-100 text-emerald-800 text-[11px] font-bold px-2 py-1 rounded-md flex items-center gap-1">
-                          <CheckCircle2 size={12} /> Verified
-                        </span>
+                        {Boolean(customer.profile.phone && customer.profile.phone === profilePhone) && (
+                          <span className="absolute right-3 top-1/2 -translate-y-1/2 bg-emerald-100 text-emerald-800 text-[11px] font-bold px-2 py-1 rounded-md flex items-center gap-1">
+                            <CheckCircle2 size={12} /> Saved
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -1144,7 +1191,7 @@ export function CustomerAccountClient() {
                           const s = (order.fulfillmentStatus || "PENDING").toUpperCase();
                           const isCancelled = s === "CANCELLED";
                           const isShippedOrDelivered = s === "SHIPPED" || s === "OUT_FOR_DELIVERY" || s === "DELIVERED";
-                          const canCancel = s === "PENDING" || s === "PACKED" || s === "PROCESSING";
+                          const canCancel = (s === "PENDING" || s === "PACKED" || s === "PROCESSING") && order.paymentStatus !== "PAID" && order.paymentStatus !== "REFUNDED";
 
                           const fulfillment = isCancelled
                             ? { label: "Cancelled", step: 0, badgeClass: "bg-red-100 text-red-800 border-red-200", icon: "❌" }
@@ -1196,7 +1243,17 @@ export function CustomerAccountClient() {
                                   <div className="font-bold text-brand-green text-base sm:text-lg">
                                     ₹{formatPrice(order.totalAmount)}
                                   </div>
-                                  <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
+                                  <span
+                                    className={`text-[11px] font-semibold px-2 py-0.5 rounded ${
+                                      order.paymentStatus === "PAID"
+                                        ? "text-emerald-700 bg-emerald-50"
+                                        : order.paymentStatus === "FAILED"
+                                          ? "text-red-700 bg-red-50"
+                                          : order.paymentStatus === "REFUNDED"
+                                            ? "text-purple-700 bg-purple-50"
+                                            : "text-amber-700 bg-amber-50"
+                                    }`}
+                                  >
                                     {order.paymentStatus}
                                   </span>
                                 </div>

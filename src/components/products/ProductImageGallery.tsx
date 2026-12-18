@@ -227,7 +227,7 @@ export function ProductDescriptionGallery({ images, productName }: ProductImageG
               fill
               sizes="(max-width: 640px) 224px, 256px"
               className="object-cover"
-              unoptimized={Boolean(img.startsWith("data:") || img.startsWith("/api/media/"))}
+              unoptimized={shouldUnoptimizeImage(img)}
             />
             <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/60 to-transparent p-3 pt-6 text-white text-[11px] font-semibold flex items-center justify-between">
               <span>View #{idx + 1}</span>

@@ -9,6 +9,7 @@ import { calculateCouponDiscount, getCouponFailure } from "@/lib/coupons";
 import { comboQuantityQualifies, getComboDiscountPercent, isSameOriginMutation, isValidCheckoutQuantity, readBoundedJson } from "@/lib/request-security.mjs";
 import { createCheckoutCancelToken } from "@/lib/payment-token";
 import { classifyRazorpayOrderError, getRazorpayErrorDiagnostics } from "@/lib/razorpay-errors.mjs";
+import { releaseExpiredPendingOrders } from "@/lib/pending-orders";
 
 type CheckoutItem = { id: string; slug?: string; variantId?: string; variantName?: string; name?: string; quantity: number };
 type CheckoutCustomerDetails = { fullName?: string; mobile?: string; addressLine1?: string; addressLine2?: string; city?: string; state?: string; pinCode?: string; deliveryInstructions?: string; couponCode?: string };
@@ -30,6 +31,11 @@ export async function POST(request: Request) {
     if (!Array.isArray(items) || items.length === 0 || items.length > 30) {
       return NextResponse.json({ error: "Your shopping cart is empty." }, { status: 400 });
     }
+    await releaseExpiredPendingOrders();
+
+    let comboEnabled = true;
+    let comboProductIds: string[] = [];
+    let effectiveComboProductIds: string[] = [];
     let comboTiers = [
       { count: 3, discount: 11 },
       { count: 5, discount: 15 },
@@ -37,9 +43,17 @@ export async function POST(request: Request) {
     try {
       const settings = await prisma.storeSettings.findUnique({
         where: { id: "default" },
-        select: { comboTier1Count: true, comboTier1Discount: true, comboTier2Count: true, comboTier2Discount: true },
+        select: { comboEnabled: true, comboProductIds: true, comboTier1Count: true, comboTier1Discount: true, comboTier2Count: true, comboTier2Discount: true },
       });
       if (settings) {
+        comboEnabled = settings.comboEnabled;
+        comboProductIds = Array.isArray(settings.comboProductIds) ? settings.comboProductIds : [];
+        if (comboProductIds.length > 0) {
+          const matchedCount = await prisma.product.count({
+            where: { id: { in: comboProductIds }, isAvailable: true },
+          });
+          effectiveComboProductIds = matchedCount > 0 ? comboProductIds : [];
+        }
         comboTiers = [
           { count: settings.comboTier1Count, discount: settings.comboTier1Discount },
           { count: settings.comboTier2Count, discount: settings.comboTier2Discount },
@@ -48,7 +62,10 @@ export async function POST(request: Request) {
     } catch {
       // Continue with safe default combo tiers if settings cannot be read
     }
-    const allowedComboDiscounts = [...new Set(comboTiers.map((tier) => tier.discount))];
+    const allowedComboDiscounts = comboEnabled ? [...new Set(comboTiers.map((tier) => tier.discount))] : [];
+    if (!comboEnabled && items.some((item) => typeof item?.variantName === "string" && /^Combo \d{1,2}% OFF$/.test(item.variantName))) {
+      return NextResponse.json({ error: "Combo offers are currently unavailable." }, { status: 400 });
+    }
     const comboTotals = new Map<number, { quantity: number; requiredQuantity: number }>();
     for (const item of items) {
       const combo = getComboDiscountPercent(item?.variantName, allowedComboDiscounts);
@@ -86,6 +103,7 @@ export async function POST(request: Request) {
     // Server-side validation of pricing and inventory
     let subtotal = 0;
     const validatedItems: { productId: string; productName: string; productSlug: string; productImageUrl: string | null; variantId: string | null; variantName: string | null; quantity: number; unitPrice: number; subtotal: number }[] = [];
+    const requiredStockByTarget = new Map<string, { available: number; requested: number }>();
 
     for (const item of items) {
       if (!item || typeof item.id !== "string" || !item.id || !isValidCheckoutQuantity(item.quantity)) {
@@ -121,9 +139,18 @@ export async function POST(request: Request) {
 
       let price = product.basePrice;
       let matchedVariantId: string | null = null;
+      let availableStock = product.stockQuantity;
 
       const combo = getComboDiscountPercent(item.variantName, allowedComboDiscounts);
       if (combo !== null && item.variantId) return NextResponse.json({ error: "A combo item has an invalid product option." }, { status: 400 });
+      if (combo !== null) {
+        const isEligibleForCombo = effectiveComboProductIds.length > 0
+          ? effectiveComboProductIds.includes(product.id)
+          : (!product.slug.toLowerCase().includes("raw") && !product.name.toLowerCase().includes("raw"));
+        if (!isEligibleForCombo) {
+          return NextResponse.json({ error: `"${product.name}" is not eligible for combo pricing.` }, { status: 400 });
+        }
+      }
       if (combo === null && (item.variantId || item.variantName)) {
         const variant = product.variants?.find((v) => item.variantId && v.id === item.variantId) ??
           product.variants?.find((v) => item.variantName && (v.name === item.variantName || v.packSize === item.variantName));
@@ -132,18 +159,29 @@ export async function POST(request: Request) {
         if (variant) {
           matchedVariantId = /^[0-9a-fA-F]{24}$/.test(variant.id) ? variant.id : null;
           price = variant.price;
+          availableStock = variant.stockQuantity;
         }
       }
 
       if (combo !== null) {
         const stockVariant = product.variants?.[0];
         if (stockVariant && !stockVariant.isAvailable) return NextResponse.json({ error: "This product option is currently unavailable." }, { status: 409 });
-        if (stockVariant) matchedVariantId = stockVariant.id;
+        if (stockVariant) {
+          matchedVariantId = /^[0-9a-fA-F]{24}$/.test(stockVariant.id) ? stockVariant.id : null;
+          availableStock = stockVariant.stockQuantity;
+        }
         const mrp = product.originalPrice && product.originalPrice > product.basePrice ? product.originalPrice : product.basePrice;
         price = Math.round(mrp * (1 - combo / 100));
       }
 
       const quantity = item.quantity;
+      const stockKey = matchedVariantId ? `variant:${matchedVariantId}` : `product:${product.id}`;
+      const existingDemand = requiredStockByTarget.get(stockKey);
+      const nextRequested = (existingDemand?.requested || 0) + quantity;
+      if (availableStock < nextRequested) {
+        return NextResponse.json({ error: "One or more items no longer have enough stock. Please update your cart and try again." }, { status: 409 });
+      }
+      requiredStockByTarget.set(stockKey, { available: availableStock, requested: nextRequested });
       const itemSubtotal = price * quantity;
       subtotal += itemSubtotal;
 
@@ -246,24 +284,26 @@ export async function POST(request: Request) {
             : { customerPhone: cleanCustomerDetails.mobile };
           if (coupon.firstOrderOnly) {
             const previousOrder = await tx.order.findFirst({
-              where: { ...identityWhere, fulfillmentStatus: { not: "CANCELLED" } },
+              where: { ...identityWhere, fulfillmentStatus: { not: "CANCELLED" }, paymentStatus: { not: "FAILED" } },
               select: { id: true },
             });
             if (previousOrder) throw new Error("COUPON_NOT_ELIGIBLE");
           }
           if (coupon.perCustomerLimit !== null) {
             const priorUses = await tx.order.count({
-              where: { ...identityWhere, couponCode: coupon.code, fulfillmentStatus: { not: "CANCELLED" } },
+              where: { ...identityWhere, couponCode: coupon.code, fulfillmentStatus: { not: "CANCELLED" }, paymentStatus: { not: "FAILED" } },
             });
             if (priorUses >= coupon.perCustomerLimit) throw new Error("COUPON_NOT_ELIGIBLE");
           }
         }
+        const now = new Date();
+        const startTolerance = new Date(now.getTime() + 24 * 60 * 60 * 1000);
         const claimed = await tx.coupon.updateMany({
           where: {
             id: coupon.id,
             isActive: true,
-            startsAt: { lte: new Date() },
-            ...(coupon.expiresAt ? { expiresAt: { gt: new Date() } } : {}),
+            startsAt: { lte: startTolerance },
+            ...(coupon.expiresAt ? { expiresAt: { gt: now } } : {}),
             ...(coupon.usageLimit !== null ? { usedCount: { lt: coupon.usageLimit } } : {}),
           },
           data: { usedCount: { increment: 1 } },
@@ -325,7 +365,7 @@ export async function POST(request: Request) {
       });
     });
 
-    revalidateTag("store-products", "max");
+    revalidateTag("store-products", { expire: 0 });
 
     return NextResponse.json({ 
       orderCreated: true,

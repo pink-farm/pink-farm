@@ -339,8 +339,11 @@ async function restoreDatabase() {
   }
 
   // 4. Admin User
-  const adminEmail = process.env.ADMIN_EMAIL || "manijit070@gmail.com";
-  const adminPassword = process.env.ADMIN_PASSWORD || "PinkFarmAdmin2026!";
+  const adminEmail = (process.env.ADMIN_EMAIL || "pinkfarmofficial@gmail.com").trim().toLowerCase();
+  const adminPassword = process.env.ADMIN_PASSWORD?.trim();
+  if (!adminPassword || adminPassword.length < 8) {
+    throw new Error("ADMIN_PASSWORD environment variable (at least 8 characters) is required to restore the admin account.");
+  }
   console.log(`Setting up Admin User (${adminEmail})...`);
   const existingAdmin = await prisma.adminUser.findUnique({ where: { email: adminEmail } });
   const passwordHash = await bcrypt.hash(adminPassword, 12);

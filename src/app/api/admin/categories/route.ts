@@ -45,7 +45,7 @@ export async function GET() {
     ]);
 
     const configuredCategories =
-      Array.isArray(settings?.storeCategories) && settings.storeCategories.length > 0
+      Array.isArray(settings?.storeCategories)
         ? settings.storeCategories
         : DEFAULT_CATEGORIES;
 
@@ -94,6 +94,7 @@ export async function GET() {
         sku: p.sku,
         imageUrl: p.imageUrl,
         basePrice: p.basePrice,
+        stockQuantity: p.stockQuantity,
         isAvailable: p.isAvailable,
       })),
       comboEnabled: settings?.comboEnabled ?? true,
@@ -143,7 +144,7 @@ export async function POST(request: Request) {
     });
 
     const currentCats =
-      Array.isArray(settings?.storeCategories) && settings.storeCategories.length > 0
+      Array.isArray(settings?.storeCategories)
         ? settings.storeCategories
         : DEFAULT_CATEGORIES;
 
@@ -165,14 +166,18 @@ export async function POST(request: Request) {
 
     // If productIds were supplied to immediately assign to this new category
     if (Array.isArray(body.assignProductIds) && body.assignProductIds.length > 0) {
+      const validIds = body.assignProductIds.filter((pid): pid is string => typeof pid === "string" && /^[0-9a-fA-F]{24}$/.test(pid));
+      if (validIds.length !== body.assignProductIds.length) {
+        return NextResponse.json({ error: "Invalid product ID supplied." }, { status: 400 });
+      }
       await prisma.product.updateMany({
-        where: { id: { in: body.assignProductIds } },
+        where: { id: { in: validIds } },
         data: { category: rawName },
       });
     }
 
-    revalidateTag("store-settings", "max");
-    revalidateTag("store-products", "max");
+    revalidateTag("store-settings", { expire: 0 });
+    revalidateTag("store-products", { expire: 0 });
     revalidatePath("/admin/categories");
     revalidatePath("/admin/products");
     revalidatePath("/admin/settings");
@@ -215,7 +220,7 @@ export async function PUT(request: Request) {
     });
 
     const currentCats =
-      Array.isArray(settings?.storeCategories) && settings.storeCategories.length > 0
+      Array.isArray(settings?.storeCategories)
         ? settings.storeCategories
         : DEFAULT_CATEGORIES;
 
@@ -240,8 +245,8 @@ export async function PUT(request: Request) {
         create: { storeCategories: sanitized },
       });
 
-      revalidateTag("store-settings", "max");
-    revalidateTag("store-products", "max");
+      revalidateTag("store-settings", { expire: 0 });
+    revalidateTag("store-products", { expire: 0 });
     revalidatePath("/admin/categories");
       revalidatePath("/admin/settings");
       revalidatePath("/products");
@@ -320,8 +325,8 @@ export async function PUT(request: Request) {
         }
       }
 
-      revalidateTag("store-settings", "max");
-    revalidateTag("store-products", "max");
+      revalidateTag("store-settings", { expire: 0 });
+    revalidateTag("store-products", { expire: 0 });
     revalidatePath("/admin/categories");
       revalidatePath("/admin/products");
       revalidatePath("/admin/settings");
@@ -348,8 +353,16 @@ export async function PUT(request: Request) {
         );
       }
 
+      const validProductIds = productIds.filter((pid): pid is string => typeof pid === "string" && /^[0-9a-fA-F]{24}$/.test(pid));
+      if (validProductIds.length !== productIds.length) {
+        return NextResponse.json(
+          { error: "Invalid product ID supplied." },
+          { status: 400 }
+        );
+      }
+
       const updateResult = await prisma.product.updateMany({
-        where: { id: { in: productIds } },
+        where: { id: { in: validProductIds } },
         data: { category: targetCategory },
       });
 
@@ -363,8 +376,8 @@ export async function PUT(request: Request) {
         });
       }
 
-      revalidateTag("store-settings", "max");
-    revalidateTag("store-products", "max");
+      revalidateTag("store-settings", { expire: 0 });
+    revalidateTag("store-products", { expire: 0 });
     revalidatePath("/admin/categories");
       revalidatePath("/admin/products");
       revalidatePath("/products");
@@ -385,8 +398,8 @@ export async function PUT(request: Request) {
         create: { storeCategories: DEFAULT_CATEGORIES },
       });
 
-      revalidateTag("store-settings", "max");
-    revalidateTag("store-products", "max");
+      revalidateTag("store-settings", { expire: 0 });
+    revalidateTag("store-products", { expire: 0 });
     revalidatePath("/admin/categories");
       revalidatePath("/admin/settings");
       revalidatePath("/products");
@@ -445,7 +458,7 @@ export async function DELETE(request: Request) {
     });
 
     const currentCats =
-      Array.isArray(settings?.storeCategories) && settings.storeCategories.length > 0
+      Array.isArray(settings?.storeCategories)
         ? settings.storeCategories
         : DEFAULT_CATEGORIES;
 
@@ -477,8 +490,8 @@ export async function DELETE(request: Request) {
       }
     }
 
-    revalidateTag("store-settings", "max");
-    revalidateTag("store-products", "max");
+    revalidateTag("store-settings", { expire: 0 });
+    revalidateTag("store-products", { expire: 0 });
     revalidatePath("/admin/categories");
     revalidatePath("/admin/products");
     revalidatePath("/admin/settings");

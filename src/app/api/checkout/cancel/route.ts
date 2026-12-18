@@ -46,11 +46,11 @@ export async function POST(request: Request) {
         await tx.coupon.updateMany({ where: { code: order.couponCode, usedCount: { gt: 0 } }, data: { usedCount: { decrement: 1 } } });
       }
       for (const item of order.items) {
-        if (item.productId && item.variantId) await tx.productVariant.update({ where: { id: item.variantId }, data: { stockQuantity: { increment: item.quantity } } });
-        else if (item.productId) await tx.product.update({ where: { id: item.productId }, data: { stockQuantity: { increment: item.quantity } } });
+        if (item.productId && item.variantId) await tx.productVariant.updateMany({ where: { id: item.variantId }, data: { stockQuantity: { increment: item.quantity } } });
+        else if (item.productId) await tx.product.updateMany({ where: { id: item.productId }, data: { stockQuantity: { increment: item.quantity } } });
       }
     });
-    revalidateTag("store-products", "max");
+    revalidateTag("store-products", { expire: 0 });
     return NextResponse.json({ success: true });
   } catch (error) {
     logServerError("security.checkout.cancel_payment.failed", error);

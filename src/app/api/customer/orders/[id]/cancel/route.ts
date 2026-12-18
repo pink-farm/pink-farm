@@ -15,6 +15,9 @@ export async function POST(
   if (!session) return NextResponse.json({ error: "Please sign in to manage this order." }, { status: 401 });
   try {
     const { id } = await params;
+    if (!/^[0-9a-fA-F]{24}$/.test(id)) {
+      return NextResponse.json({ error: "Order not found" }, { status: 404 });
+    }
 
     const order = await prisma.order.findUnique({
       where: { id },
@@ -57,19 +60,25 @@ export async function POST(
 
     // Cancel order
     const updatedOrder = await prisma.$transaction(async (tx) => {
-      const changed = await tx.order.updateMany({ where: { id, customerId: String(session.userId), fulfillmentStatus: currentFulfillment }, data: { fulfillmentStatus: "CANCELLED" } });
+      const changed = await tx.order.updateMany({
+        where: { id, customerId: String(session.userId), fulfillmentStatus: currentFulfillment },
+        data: {
+          fulfillmentStatus: "CANCELLED",
+          ...(order.paymentStatus === "PENDING" && order.paymentMethod === "RAZORPAY" ? { paymentStatus: "FAILED" } : {}),
+        },
+      });
       if (changed.count !== 1) throw new Error("ORDER_CHANGED");
       if (order.couponCode) {
         await tx.coupon.updateMany({ where: { code: order.couponCode, usedCount: { gt: 0 } }, data: { usedCount: { decrement: 1 } } });
       }
       for (const item of await tx.orderItem.findMany({ where: { orderId: id } })) {
-        if (item.productId && item.variantId) await tx.productVariant.update({ where: { id: item.variantId }, data: { stockQuantity: { increment: item.quantity } } });
-        else if (item.productId) await tx.product.update({ where: { id: item.productId }, data: { stockQuantity: { increment: item.quantity } } });
+        if (item.productId && item.variantId) await tx.productVariant.updateMany({ where: { id: item.variantId }, data: { stockQuantity: { increment: item.quantity } } });
+        else if (item.productId) await tx.product.updateMany({ where: { id: item.productId }, data: { stockQuantity: { increment: item.quantity } } });
       }
       return tx.order.findUnique({ where: { id } });
     });
 
-    revalidateTag("store-products", "max");
+    revalidateTag("store-products", { expire: 0 });
 
     return NextResponse.json({
       success: true,

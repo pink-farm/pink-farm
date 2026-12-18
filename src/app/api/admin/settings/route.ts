@@ -95,13 +95,34 @@ function isSafeHeroImage(value: string) {
   const trimmed = value.trim();
   if (trimmed === "") return true;
   if (trimmed.length > MAX_HERO_IMAGE_LENGTH) return false;
-  // Local static paths or remote URLs
-  if (trimmed.startsWith("/") || trimmed.startsWith("http://") || trimmed.startsWith("https://")) return true;
-  // Base64 data URIs for images (jpeg, png, webp, gif, svg)
-  if (/^data:image\/(jpeg|jpg|png|webp|gif|svg\+xml);base64,[A-Za-z0-9+/=]+$/i.test(trimmed.replace(/\s+/g, ""))) {
+  // Local static paths (reject protocol-relative // and /\)
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//") && !trimmed.startsWith("/\\")) return true;
+  // Remote HTTP/HTTPS URLs
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      return parsed.protocol === "http:" || parsed.protocol === "https:";
+    } catch {
+      return false;
+    }
+  }
+  // Base64 data URIs for raster images only (exclude SVG to prevent stored XSS)
+  if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed.replace(/\s+/g, ""))) {
     return true;
   }
   return false;
+}
+
+function isSafeActionUrl(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return true;
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//") && !trimmed.startsWith("/\\")) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
 }
 
 export async function GET() {
@@ -151,6 +172,9 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: `Invalid ${field}. Upload a smaller JPEG image and try again.` }, { status: 400 });
       }
     }
+    if (body.heartProductButtonUrl !== undefined && (typeof body.heartProductButtonUrl !== "string" || !isSafeActionUrl(body.heartProductButtonUrl))) {
+      return NextResponse.json({ error: "Invalid heartProductButtonUrl." }, { status: 400 });
+    }
 
     const dataToSave = {
       storeName: typeof body.storeName === "string" ? body.storeName : DEFAULT_SETTINGS.storeName,
@@ -161,9 +185,9 @@ export async function POST(request: Request) {
         typeof body.bottomAnnouncementEnabled === "boolean"
           ? body.bottomAnnouncementEnabled
           : DEFAULT_SETTINGS.bottomAnnouncementEnabled,
-      heroMainImage: typeof body.heroMainImage === "string" ? body.heroMainImage : DEFAULT_SETTINGS.heroMainImage,
-      heroGheeImage: typeof body.heroGheeImage === "string" ? body.heroGheeImage : DEFAULT_SETTINGS.heroGheeImage,
-      heroAlmondsImage: typeof body.heroAlmondsImage === "string" ? body.heroAlmondsImage : DEFAULT_SETTINGS.heroAlmondsImage,
+      heroMainImage: typeof body.heroMainImage === "string" ? body.heroMainImage.trim() : DEFAULT_SETTINGS.heroMainImage,
+      heroGheeImage: typeof body.heroGheeImage === "string" ? body.heroGheeImage.trim() : DEFAULT_SETTINGS.heroGheeImage,
+      heroAlmondsImage: typeof body.heroAlmondsImage === "string" ? body.heroAlmondsImage.trim() : DEFAULT_SETTINGS.heroAlmondsImage,
       heartProductId: typeof body.heartProductId === "string" ? body.heartProductId : DEFAULT_SETTINGS.heartProductId,
       heartProductTitle: typeof body.heartProductTitle === "string" ? body.heartProductTitle : DEFAULT_SETTINGS.heartProductTitle,
       heartProductTagline: typeof body.heartProductTagline === "string" ? body.heartProductTagline : DEFAULT_SETTINGS.heartProductTagline,
@@ -171,16 +195,16 @@ export async function POST(request: Request) {
         ? body.heartProductFeatures.slice(0, 12).map((feature) => feature.trim()).filter(Boolean)
         : DEFAULT_SETTINGS.heartProductFeatures,
       heartProductButtonText: typeof body.heartProductButtonText === "string" ? body.heartProductButtonText.slice(0, 60) : DEFAULT_SETTINGS.heartProductButtonText,
-      heartProductButtonUrl: typeof body.heartProductButtonUrl === "string" ? body.heartProductButtonUrl.slice(0, 200) : DEFAULT_SETTINGS.heartProductButtonUrl,
+      heartProductButtonUrl: typeof body.heartProductButtonUrl === "string" ? body.heartProductButtonUrl.trim().slice(0, 200) : DEFAULT_SETTINGS.heartProductButtonUrl,
       heartProductSubtitle: typeof body.heartProductSubtitle === "string" ? body.heartProductSubtitle.slice(0, 80) : DEFAULT_SETTINGS.heartProductSubtitle,
-      heartProductImage: typeof body.heartProductImage === "string" ? body.heartProductImage : DEFAULT_SETTINGS.heartProductImage,
+      heartProductImage: typeof body.heartProductImage === "string" ? body.heartProductImage.trim() : DEFAULT_SETTINGS.heartProductImage,
       featuredProductId: typeof body.featuredProductId === "string" ? body.featuredProductId : DEFAULT_SETTINGS.featuredProductId,
       featuredProductHeading: typeof body.featuredProductHeading === "string" ? body.featuredProductHeading : DEFAULT_SETTINGS.featuredProductHeading,
       featuredProductDescription: typeof body.featuredProductDescription === "string" ? body.featuredProductDescription : DEFAULT_SETTINGS.featuredProductDescription,
-      featuredProductImage: typeof body.featuredProductImage === "string" ? body.featuredProductImage : DEFAULT_SETTINGS.featuredProductImage,
+      featuredProductImage: typeof body.featuredProductImage === "string" ? body.featuredProductImage.trim() : DEFAULT_SETTINGS.featuredProductImage,
       featuredProductButtonText: typeof body.featuredProductButtonText === "string" ? body.featuredProductButtonText.slice(0, 60) : DEFAULT_SETTINGS.featuredProductButtonText,
       founderName: typeof body.founderName === "string" ? body.founderName.slice(0, 100) : DEFAULT_SETTINGS.founderName,
-      founderImage: typeof body.founderImage === "string" ? body.founderImage : DEFAULT_SETTINGS.founderImage,
+      founderImage: typeof body.founderImage === "string" ? body.founderImage.trim() : DEFAULT_SETTINGS.founderImage,
       founderRole: typeof body.founderRole === "string" ? body.founderRole.slice(0, 120) : DEFAULT_SETTINGS.founderRole,
       founderStoryFirst: typeof body.founderStoryFirst === "string" ? body.founderStoryFirst.slice(0, 2000) : DEFAULT_SETTINGS.founderStoryFirst,
       founderStorySecond: typeof body.founderStorySecond === "string" ? body.founderStorySecond.slice(0, 2000) : DEFAULT_SETTINGS.founderStorySecond,
@@ -323,7 +347,7 @@ export async function POST(request: Request) {
     }
 
     try {
-      revalidateTag("store-settings", "max");
+      revalidateTag("store-settings", { expire: 0 });
       revalidatePath("/");
       revalidatePath("/about");
       revalidatePath("/products");

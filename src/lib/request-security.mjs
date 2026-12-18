@@ -68,15 +68,31 @@ function parseConfiguredSiteOrigin() {
   return null;
 }
 
+function isAllowedConfiguredHost(hostname, configuredOrigin) {
+  if (!configuredOrigin) return true;
+  if (LOCAL_HOSTS.has(hostname)) return true;
+  try {
+    const configuredHost = new URL(configuredOrigin).hostname.toLowerCase();
+    const stripWww = (value) => value.replace(/^www\./, "");
+    return hostname === configuredHost || stripWww(hostname) === stripWww(configuredHost);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Resolve the public origin for a request, avoiding internal bind hosts such as 0.0.0.0
  * used by Next.js standalone servers behind reverse proxies.
  */
 export function resolvePublicOrigin(request) {
+  const configuredSiteOrigin = parseConfiguredSiteOrigin();
   const forwardedHost = parseSafeHost(request.headers.get("x-forwarded-host"));
   const hostHeader = parseSafeHost(request.headers.get("host"));
   const chosenHost = forwardedHost || hostHeader;
   if (chosenHost) {
+    if (!isAllowedConfiguredHost(chosenHost.hostname, configuredSiteOrigin)) {
+      return configuredSiteOrigin;
+    }
     const protocol = resolveOriginProtocol(request, chosenHost);
     return `${protocol}//${chosenHost.host}`;
   }
@@ -85,7 +101,8 @@ export function resolvePublicOrigin(request) {
     const requestUrl = new URL(request.url);
     if (
       (requestUrl.protocol === "https:" || requestUrl.protocol === "http:") &&
-      !UNROUTABLE_HOSTS.has(requestUrl.hostname.toLowerCase())
+      !UNROUTABLE_HOSTS.has(requestUrl.hostname.toLowerCase()) &&
+      isAllowedConfiguredHost(requestUrl.hostname.toLowerCase(), configuredSiteOrigin)
     ) {
       return requestUrl.origin;
     }
@@ -93,7 +110,7 @@ export function resolvePublicOrigin(request) {
     // Ignore invalid request.url
   }
 
-  return parseConfiguredSiteOrigin();
+  return configuredSiteOrigin;
 }
 
 /**
@@ -227,15 +244,4 @@ export function getTrustedClientIp(request, trustedVercelProxy) {
   return isIP(clientIp) ? clientIp : null;
 }
 
-export function getComboDiscountPercent(label, allowedDiscounts = [11, 15]) {
-  if (typeof label !== "string") return null;
-  const match = /^Combo (\d{1,2})% OFF$/.exec(label);
-  if (!match) return null;
-  const discount = Number(match[1]);
-  return discount >= 1 && discount <= 95 && allowedDiscounts.includes(discount) ? discount : null;
-}
-
-export function comboQuantityQualifies(percent, quantity, requiredQuantity) {
-  const minimum = requiredQuantity ?? (percent === 11 ? 3 : percent === 15 ? 5 : Number.POSITIVE_INFINITY);
-  return Number.isInteger(minimum) && minimum >= 1 && quantity >= minimum;
-}
+export { getComboDiscountPercent, comboQuantityQualifies } from "./combo-pricing.mjs";

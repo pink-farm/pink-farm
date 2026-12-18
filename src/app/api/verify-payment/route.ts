@@ -1,5 +1,6 @@
 import { logServerError } from "@/lib/server-log.mjs";
 import { NextResponse } from "next/server";
+import { revalidateTag } from "next/cache";
 import { prisma } from "@/lib/db";
 import crypto from "crypto";
 import Razorpay from "razorpay";
@@ -32,9 +33,17 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Invalid payment signature" }, { status: 400 });
     }
 
-    const existingOrder = await prisma.order.findUnique({ where: { id: orderId } });
-    if (!existingOrder || existingOrder.gatewayOrderId !== razorpay_order_id || existingOrder.paymentMethod !== "RAZORPAY" || existingOrder.paymentStatus !== "PENDING") {
-      return NextResponse.json({ error: "Payment does not match a pending order." }, { status: 400 });
+    const existingOrder = await prisma.order.findUnique({ where: { id: orderId }, include: { items: true } });
+    if (!existingOrder || existingOrder.gatewayOrderId !== razorpay_order_id || existingOrder.paymentMethod !== "RAZORPAY") {
+      return NextResponse.json({ error: "Payment does not match a valid order." }, { status: 400 });
+    }
+
+    // Idempotent success if webhook or callback already marked this exact payment as PAID.
+    if (existingOrder.paymentStatus === "PAID") {
+      if (existingOrder.gatewayPaymentId === razorpay_payment_id) {
+        return NextResponse.json({ success: true, alreadyConfirmed: true });
+      }
+      return NextResponse.json({ error: "Order was already paid by another payment." }, { status: 409 });
     }
 
     const razorpay = new Razorpay({ key_id: keyId, key_secret: secret });
@@ -42,24 +51,60 @@ export async function POST(request: Request) {
     if (
       payment.order_id !== razorpay_order_id ||
       payment.amount !== existingOrder.totalAmount ||
-      payment.currency !== "INR" ||
-      payment.status !== "captured"
+      payment.currency !== "INR"
     ) {
+      return NextResponse.json({ error: "Payment details do not match this order." }, { status: 400 });
+    }
+
+    if (payment.status === "authorized") {
+      return NextResponse.json({ success: false, pending: true, message: "Payment is awaiting capture confirmation." }, { status: 202 });
+    }
+    if (payment.status !== "captured") {
       return NextResponse.json({ error: "Razorpay has not confirmed this payment yet." }, { status: 400 });
     }
 
-    // Update Order to PAID
+    // Update Order to PAID (also recover if premature modal dismiss marked it CANCELLED)
+    const wasCancelled = existingOrder.fulfillmentStatus === "CANCELLED" || existingOrder.paymentStatus === "FAILED";
     const confirmed = await prisma.$transaction(async (tx) => {
       const result = await tx.order.updateMany({
-        where: { id: orderId, gatewayOrderId: razorpay_order_id, paymentMethod: "RAZORPAY", paymentStatus: "PENDING" },
+        where: { id: orderId, gatewayOrderId: razorpay_order_id, paymentMethod: "RAZORPAY", paymentStatus: { in: ["PENDING", "FAILED"] } },
         data: {
-        paymentStatus: "PAID",
-        gatewayPaymentId: razorpay_payment_id,
+          paymentStatus: "PAID",
+          gatewayPaymentId: razorpay_payment_id,
+          ...(wasCancelled ? { fulfillmentStatus: "PENDING" } : {}),
         },
       });
-      return result.count === 1;
+      if (result.count !== 1) return false;
+      if (wasCancelled) {
+        if (existingOrder.couponCode) {
+          await tx.coupon.updateMany({ where: { code: existingOrder.couponCode }, data: { usedCount: { increment: 1 } } });
+        }
+        for (const item of existingOrder.items) {
+          if (item.productId && item.variantId) {
+            await tx.productVariant.updateMany({
+              where: { id: item.variantId, stockQuantity: { gte: item.quantity } },
+              data: { stockQuantity: { decrement: item.quantity } },
+            });
+          } else if (item.productId) {
+            await tx.product.updateMany({
+              where: { id: item.productId, stockQuantity: { gte: item.quantity } },
+              data: { stockQuantity: { decrement: item.quantity } },
+            });
+          }
+        }
+      }
+      return true;
     });
-    if (!confirmed) return NextResponse.json({ error: "Payment has already been confirmed or the order changed." }, { status: 409 });
+    if (wasCancelled && confirmed) {
+      revalidateTag("store-products", { expire: 0 });
+    }
+    if (!confirmed) {
+      const latest = await prisma.order.findUnique({ where: { id: orderId }, select: { paymentStatus: true, gatewayPaymentId: true } });
+      if (latest?.paymentStatus === "PAID" && latest.gatewayPaymentId === razorpay_payment_id) {
+        return NextResponse.json({ success: true, alreadyConfirmed: true });
+      }
+      return NextResponse.json({ error: "Payment has already been confirmed or the order changed." }, { status: 409 });
+    }
 
     return NextResponse.json({ success: true });
   } catch (error: unknown) {

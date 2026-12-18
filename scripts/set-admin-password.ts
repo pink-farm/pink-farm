@@ -5,7 +5,10 @@ const prisma = new PrismaClient();
 
 async function main() {
   const email = process.env.ADMIN_EMAIL || "pinkfarmofficial@gmail.com";
-  const newPassword = process.env.ADMIN_PASSWORD || "Pinkfarm@123";
+  const newPassword = process.env.ADMIN_PASSWORD?.trim();
+  if (!newPassword || newPassword.length < 8) {
+    throw new Error("ADMIN_PASSWORD environment variable (at least 8 characters) is required.");
+  }
   const hashedPassword = await bcrypt.hash(newPassword, 12);
 
   const existing = await prisma.adminUser.findUnique({
@@ -32,7 +35,7 @@ async function main() {
   // Verify
   const user = await prisma.adminUser.findUnique({ where: { email } });
   const matches = await bcrypt.compare(newPassword, user?.password || "");
-  console.log("Verification bcrypt.compare with 'Pinkfarm@123':", matches);
+  console.log("Verification bcrypt.compare:", matches);
 }
 
 main()

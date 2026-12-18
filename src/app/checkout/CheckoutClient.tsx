@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
@@ -10,7 +10,6 @@ import { Button } from "@/components/ui/Button";
 import { useRouter, useSearchParams } from "next/navigation";
 import { formatPrice } from "@/lib/utils";
 import { 
-  Sparkles, 
   ShieldCheck, 
   MapPin, 
   CheckCircle2, 
@@ -26,6 +25,7 @@ import {
 import Link from "next/link";
 import { SurpriseGiftCheckoutRow } from "@/components/checkout/CuteSurpriseGift";
 import { useCustomerStore } from "@/store/customerStore";
+import { useSessionStore } from "@/store/sessionStore";
 import { MakhanaLoader } from "@/components/ui/MakhanaLoader";
 import { CouponCodeSection } from "@/components/checkout/CouponCodeSection";
 import { useHydrated } from "@/lib/use-hydrated";
@@ -152,6 +152,7 @@ export function CheckoutClient() {
   const [pinLookupLoading, setPinLookupLoading] = useState(false);
   const [pinLookupSuccess, setPinLookupSuccess] = useState<string | null>(null);
   const [hasLoadedSavedAddress, setHasLoadedSavedAddress] = useState(false);
+  const gpsPinSkipRef = useRef<string | null>(null);
 
   const {
     register,
@@ -231,6 +232,7 @@ export function CheckoutClient() {
         if (cancelled) return;
         if (res.status === 401) {
           logoutCustomer();
+          useSessionStore.getState().setSession({ isCustomer: false });
           return;
         }
         if (!res.ok) return;
@@ -264,6 +266,10 @@ export function CheckoutClient() {
   // Real-time Postal PIN Code lookup for auto-filling City & State
   useEffect(() => {
     if (!pinCodeValue || pinCodeValue.length !== 6 || !/^[1-9][0-9]{5}$/.test(pinCodeValue)) {
+      return;
+    }
+    if (gpsPinSkipRef.current === pinCodeValue) {
+      gpsPinSkipRef.current = null;
       return;
     }
 
@@ -321,11 +327,14 @@ export function CheckoutClient() {
           if (res.ok && data.success) {
             // Always replace address fields so a previous saved address is
             // never mistaken for the result of this GPS lookup.
-            setValue("addressLine1", data.addressLine1 || "", { shouldValidate: true });
-            setValue("addressLine2", data.addressLine2 || "", { shouldValidate: true });
-            setValue("city", data.city || "", { shouldValidate: true });
-            setValue("state", data.state || "", { shouldValidate: true });
-            setValue("pinCode", data.pinCode || "", { shouldValidate: true });
+            if (data.pinCode && data.city && data.state) {
+              gpsPinSkipRef.current = String(data.pinCode);
+            }
+            setValue("addressLine1", data.addressLine1 || "", { shouldValidate: true, shouldDirty: true });
+            setValue("addressLine2", data.addressLine2 || "", { shouldValidate: true, shouldDirty: true });
+            setValue("city", data.city || "", { shouldValidate: true, shouldDirty: true });
+            setValue("state", data.state || "", { shouldValidate: true, shouldDirty: true });
+            setValue("pinCode", data.pinCode || "", { shouldValidate: true, shouldDirty: true });
             setPinLookupSuccess(data.city && data.state ? `${data.city}, ${data.state}` : null);
 
             const gpsAccuracy = Math.round(position.coords.accuracy);
@@ -492,11 +501,13 @@ export function CheckoutClient() {
               body: JSON.stringify({ orderId: responseData.orderId, ...payment }),
             });
             const verificationData = await verification.json().catch(() => ({}));
-            if (!verification.ok || !verificationData.success) {
+            if (!verification.ok || (!verificationData.success && !verificationData.pending)) {
               throw new Error(verificationData.error || "Payment confirmation is still pending.");
             }
-            setIsSuccess(true);
-            clearCart();
+            if (verificationData.success) {
+              setIsSuccess(true);
+              clearCart();
+            }
             if (!isLoggedIn) {
               reset({
                 fullName: "",
@@ -692,26 +703,6 @@ export function CheckoutClient() {
               <p className="text-xs text-brand-charcoal/70 mt-0.5">
                 Supports GPS auto-location, browser autofill &amp; PIN code detection
               </p>
-            </div>
-            <div className="flex items-center gap-2 self-start sm:self-auto">
-              <button
-                type="button"
-                onClick={() => {
-                  setValue("fullName", "Pink Farm Member", { shouldValidate: true });
-                  setValue("mobile", "9876543210", { shouldValidate: true });
-                  setValue("addressLine1", "Plot 18, Phase 2, Dugri", { shouldValidate: true });
-                  setValue("city", "Ludhiana", { shouldValidate: true });
-                  setValue("state", "Punjab", { shouldValidate: true });
-                  setValue("pinCode", "141003", { shouldValidate: true });
-                  setPinLookupSuccess("Ludhiana, Punjab");
-                  setHasLoadedSavedAddress(true);
-                }}
-                className="inline-flex items-center gap-1.5 text-xs text-brand-green font-bold bg-brand-pink/40 hover:bg-brand-pink/80 px-3 py-1.5 rounded-full border border-brand-pink-accent/50 cursor-pointer transition-colors"
-                title="Quick fill sample delivery details"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-brand-green" />
-                <span>Quick Fill Address</span>
-              </button>
             </div>
           </div>
 

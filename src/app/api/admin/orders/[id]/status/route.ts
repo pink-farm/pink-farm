@@ -1,6 +1,6 @@
 import { logServerError } from "@/lib/server-log.mjs";
 import { NextResponse } from "next/server";
-import { revalidateTag } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { prisma } from "@/lib/db";
 import { requireAdminSession } from "@/lib/auth";
 import { isSameOriginMutation, readBoundedJson } from "@/lib/request-security.mjs";
@@ -13,6 +13,9 @@ export async function PATCH(
   if (!(await requireAdminSession())) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
     const { id } = await params;
+    if (!/^[0-9a-fA-F]{24}$/.test(id)) {
+      return NextResponse.json({ error: "Invalid order ID." }, { status: 400 });
+    }
     const parsed = await readBoundedJson(request, 4096);
     if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
     if (!parsed.value || typeof parsed.value !== "object" || Array.isArray(parsed.value)) return NextResponse.json({ error: "Order status must be a JSON object." }, { status: 400 });
@@ -70,8 +73,8 @@ export async function PATCH(
           await tx.coupon.updateMany({ where: { code: current.couponCode, usedCount: { gt: 0 } }, data: { usedCount: { decrement: 1 } } });
         }
         for (const item of current.items) {
-          if (item.productId && item.variantId) await tx.productVariant.update({ where: { id: item.variantId }, data: { stockQuantity: { increment: item.quantity } } });
-          else if (item.productId) await tx.product.update({ where: { id: item.productId }, data: { stockQuantity: { increment: item.quantity } } });
+          if (item.productId && item.variantId) await tx.productVariant.updateMany({ where: { id: item.variantId }, data: { stockQuantity: { increment: item.quantity } } });
+          else if (item.productId) await tx.product.updateMany({ where: { id: item.productId }, data: { stockQuantity: { increment: item.quantity } } });
         }
         stockRestored = true;
       }
@@ -79,7 +82,14 @@ export async function PATCH(
     });
 
     if (stockRestored) {
-      revalidateTag("store-products", "max");
+      revalidateTag("store-products", { expire: 0 });
+    }
+    revalidatePath("/admin");
+    revalidatePath("/admin/orders");
+    revalidatePath(`/admin/orders/${id}/slip`);
+    if (updatedOrder?.orderNumber) {
+      revalidatePath(`/order/${updatedOrder.orderNumber}`);
+      revalidatePath(`/order/${updatedOrder.orderNumber}/receipt`);
     }
 
     return NextResponse.json({ success: true, order: updatedOrder });

@@ -1,11 +1,30 @@
 import { prisma } from "@/lib/db";
 import crypto from "crypto";
 import Razorpay from "razorpay";
+import { revalidateTag } from "next/cache";
 import { logServerError } from "@/lib/server-log.mjs";
 import { redirectToAppPath } from "@/lib/redirect";
+import { cancelPendingOrderAndRestoreInventory, reconcilePendingRazorpayOrder } from "@/lib/pending-orders";
 
 function checkoutErrorRedirect(request: Request, message: string) {
   return redirectToAppPath(request, "/checkout?error=" + encodeURIComponent(message), 303);
+}
+
+function extractErrorOrderId(formData: FormData): string | null {
+  const direct = formData.get("razorpay_order_id")?.toString();
+  if (direct && /^order_[A-Za-z0-9]+$/.test(direct)) return direct;
+  const rawMetadata = formData.get("error[metadata]")?.toString();
+  if (rawMetadata) {
+    try {
+      const parsed = JSON.parse(rawMetadata) as { order_id?: unknown };
+      if (typeof parsed.order_id === "string" && /^order_[A-Za-z0-9]+$/.test(parsed.order_id)) {
+        return parsed.order_id;
+      }
+    } catch {
+      // Ignore malformed error metadata
+    }
+  }
+  return null;
 }
 
 export async function POST(request: Request) {
@@ -21,6 +40,16 @@ export async function POST(request: Request) {
         code: errorCode,
         description: errorDescription,
       });
+      const failedOrderId = extractErrorOrderId(formData);
+      if (failedOrderId) {
+        const failedOrder = await prisma.order.findFirst({
+          where: { gatewayOrderId: failedOrderId, paymentMethod: "RAZORPAY", paymentStatus: "PENDING" },
+          select: { id: true, paymentMethod: true, paymentStatus: true, fulfillmentStatus: true, gatewayOrderId: true, totalAmount: true, createdAt: true },
+        });
+        if (failedOrder) {
+          await reconcilePendingRazorpayOrder(failedOrder, { cancelIfFailed: true });
+        }
+      }
       return checkoutErrorRedirect(request, errorDescription || "Payment was not completed. Please try again.");
     }
 
@@ -63,6 +92,7 @@ export async function POST(request: Request) {
     // Locate the matching order in DB
     const existingOrder = await prisma.order.findFirst({
       where: { gatewayOrderId: razorpay_order_id, paymentMethod: "RAZORPAY" },
+      include: { items: true },
     });
 
     if (!existingOrder) {
@@ -89,40 +119,63 @@ export async function POST(request: Request) {
           razorpay_order_id,
           status: payment.status,
         });
+        if (payment.status === "failed" && existingOrder.paymentStatus === "PENDING") {
+          await cancelPendingOrderAndRestoreInventory(existingOrder.id, razorpay_order_id);
+        }
         return checkoutErrorRedirect(request, "Payment was not completed. Please try again.");
       }
 
       if (payment.status === "captured") {
-        await prisma.order.updateMany({
-          where: {
-            id: existingOrder.id,
-            gatewayOrderId: razorpay_order_id,
-            paymentMethod: "RAZORPAY",
-            paymentStatus: "PENDING",
-          },
-          data: {
-            paymentStatus: "PAID",
-            gatewayPaymentId: razorpay_payment_id,
-          },
+        const wasCancelled = existingOrder.fulfillmentStatus === "CANCELLED" || existingOrder.paymentStatus === "FAILED";
+        const updated = await prisma.$transaction(async (tx) => {
+          const res = await tx.order.updateMany({
+            where: {
+              id: existingOrder.id,
+              gatewayOrderId: razorpay_order_id,
+              paymentMethod: "RAZORPAY",
+              paymentStatus: { in: ["PENDING", "FAILED"] },
+            },
+            data: {
+              paymentStatus: "PAID",
+              gatewayPaymentId: razorpay_payment_id,
+              ...(wasCancelled ? { fulfillmentStatus: "PENDING" } : {}),
+            },
+          });
+          if (res.count !== 1) return false;
+          if (wasCancelled) {
+            if (existingOrder.couponCode) {
+              await tx.coupon.updateMany({ where: { code: existingOrder.couponCode }, data: { usedCount: { increment: 1 } } });
+            }
+            for (const item of existingOrder.items) {
+              if (item.productId && item.variantId) {
+                await tx.productVariant.updateMany({
+                  where: { id: item.variantId, stockQuantity: { gte: item.quantity } },
+                  data: { stockQuantity: { decrement: item.quantity } },
+                });
+              } else if (item.productId) {
+                await tx.product.updateMany({
+                  where: { id: item.productId, stockQuantity: { gte: item.quantity } },
+                  data: { stockQuantity: { decrement: item.quantity } },
+                });
+              }
+            }
+          }
+          return true;
         });
+        if (wasCancelled && updated) {
+          revalidateTag("store-products", { expire: 0 });
+        }
         isCapturedOrPaid = true;
+      } else if (existingOrder.fulfillmentStatus === "CANCELLED") {
+        return checkoutErrorRedirect(request, "This order has been cancelled.");
       }
     } catch (fetchErr) {
+      // Do not mark PAID without confirming capture from Razorpay; the order page
+      // displays "Payment Pending" and the webhook reconciles capture safely.
       logServerError("security.razorpay.callback_fetch_warning", fetchErr);
-      // Fallback: Signature was cryptographically verified against our Razorpay order
-      await prisma.order.updateMany({
-        where: {
-          id: existingOrder.id,
-          gatewayOrderId: razorpay_order_id,
-          paymentMethod: "RAZORPAY",
-          paymentStatus: "PENDING",
-        },
-        data: {
-          paymentStatus: "PAID",
-          gatewayPaymentId: razorpay_payment_id,
-        },
-      });
-      isCapturedOrPaid = true;
+      if (existingOrder.fulfillmentStatus === "CANCELLED") {
+        return checkoutErrorRedirect(request, "This order has been cancelled.");
+      }
     }
 
     // Smoothly redirect user to their order confirmation page

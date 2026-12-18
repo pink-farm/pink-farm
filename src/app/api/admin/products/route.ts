@@ -103,8 +103,8 @@ export async function POST(request: Request) {
       // Product creation succeeds even if optional category synchronization is temporarily unavailable.
     }
 
-    revalidateTag("store-products", "max");
-    revalidateTag("store-settings", "max");
+    revalidateTag("store-products", { expire: 0 });
+    revalidateTag("store-settings", { expire: 0 });
     revalidatePath("/admin/products"); revalidatePath("/products"); revalidatePath("/"); revalidatePath("/", "layout");
     return NextResponse.json({ success: true, productId: created.id });
   } catch (error) {

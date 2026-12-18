@@ -2,24 +2,30 @@ import { NextResponse } from "next/server";
 import { getCustomerSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { isSameOriginMutation, readBoundedJson } from "@/lib/request-security.mjs";
+import { logServerError } from "@/lib/server-log.mjs";
 
 export async function GET() {
   const session = await getCustomerSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const customer = await prisma.customer.findUnique({
-    where: { id: String(session.userId) },
-    include: { addresses: { orderBy: [{ isDefault: "desc" }, { createdAt: "desc" }] } },
-  });
-  if (!customer) return NextResponse.json({ error: "Customer not found" }, { status: 404 });
-  let preferences: Record<string, unknown> = {};
-  try { preferences = JSON.parse(customer.preferences); } catch { /* use defaults */ }
-  let dietaryPreferences: string[] = [];
-  try { dietaryPreferences = JSON.parse(customer.dietaryPreferences); } catch { /* use defaults */ }
-  return NextResponse.json({
-    profile: { name: customer.name, email: customer.email, phone: customer.phone || "", dob: customer.dob || "", gender: customer.gender || "", dietaryPreferences },
-    addresses: customer.addresses,
-    preferences,
-  });
+  try {
+    const customer = await prisma.customer.findUnique({
+      where: { id: String(session.userId) },
+      include: { addresses: { orderBy: [{ isDefault: "desc" }, { createdAt: "desc" }] } },
+    });
+    if (!customer) return NextResponse.json({ error: "Customer not found" }, { status: 404 });
+    let preferences: Record<string, unknown> = {};
+    try { preferences = JSON.parse(customer.preferences); } catch { /* use defaults */ }
+    let dietaryPreferences: string[] = [];
+    try { dietaryPreferences = JSON.parse(customer.dietaryPreferences); } catch { /* use defaults */ }
+    return NextResponse.json({
+      profile: { name: customer.name, email: customer.email, phone: customer.phone || "", dob: customer.dob || "", gender: customer.gender || "", dietaryPreferences },
+      addresses: customer.addresses,
+      preferences,
+    });
+  } catch (error) {
+    logServerError("security.customer.profile_load_failed", error);
+    return NextResponse.json({ error: "Could not load your profile right now." }, { status: 503 });
+  }
 }
 
 export async function PATCH(request: Request) {

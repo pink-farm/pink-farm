@@ -9,7 +9,7 @@ export const metadata = {
 
 export default function ForgotPasswordPage() {
   return (
-    <main className="relative min-h-[calc(100vh-8rem)] overflow-hidden bg-[#f6f2e9] px-4 py-12 sm:px-6 sm:py-16">
+    <div className="relative min-h-[calc(100vh-8rem)] overflow-hidden bg-[#f6f2e9] px-4 py-12 sm:px-6 sm:py-16">
       <div className="pointer-events-none absolute -left-24 top-12 h-72 w-72 rounded-full bg-brand-pink/80 blur-3xl" />
       <div className="pointer-events-none absolute -right-20 bottom-0 h-80 w-80 rounded-full bg-emerald-100/80 blur-3xl" />
       <div className="relative mx-auto max-w-6xl">
@@ -46,6 +46,6 @@ export default function ForgotPasswordPage() {
           </section>
         </div>
       </div>
-    </main>
+    </div>
   );
 }

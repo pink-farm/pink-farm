@@ -14,6 +14,7 @@ import { getSafeImageSrc, shouldUnoptimizeImage } from "@/lib/imageUrl.mjs";
 import { CuteAnimatedGiftIcon } from "@/components/checkout/CuteSurpriseGift";
 import { useCustomerStore } from "@/store/customerStore";
 import { CouponCodeSection } from "@/components/checkout/CouponCodeSection";
+import { comboQuantityQualifies, getComboDiscountPercent } from "@/lib/combo-pricing.mjs";
 
 export default function CartPage() {
   const { items, updateQuantity, removeItem, appliedCoupon } = useCartStore();
@@ -21,10 +22,37 @@ export default function CartPage() {
   const deliveryFeeSetting = useSettingsStore((state) => state.deliveryFee);
   const freeDeliveryThreshold = useSettingsStore((state) => state.freeDeliveryThreshold);
   const isAcceptingOrders = useSettingsStore((state) => state.isAcceptingOrders);
+  const comboEnabled = useSettingsStore((state) => state.comboEnabled);
+  const comboTier1Count = useSettingsStore((state) => state.comboTier1Count);
+  const comboTier1Discount = useSettingsStore((state) => state.comboTier1Discount);
+  const comboTier2Count = useSettingsStore((state) => state.comboTier2Count);
+  const comboTier2Discount = useSettingsStore((state) => state.comboTier2Discount);
 
   const hydrated = useHydrated();
 
   if (!hydrated) return null;
+
+  const comboTiers = [
+    { count: comboTier1Count || 3, discount: comboTier1Discount || 11 },
+    { count: comboTier2Count || 5, discount: comboTier2Discount || 15 },
+  ];
+  const allowedComboDiscounts = comboEnabled ? [...new Set(comboTiers.map((t) => t.discount))] : [];
+  const comboTotals = new Map<number, { quantity: number; requiredQuantity: number }>();
+  let hasDisabledComboItem = false;
+  for (const item of items) {
+    if (!comboEnabled && typeof item.variantName === "string" && /^Combo \d{1,2}% OFF$/.test(item.variantName)) {
+      hasDisabledComboItem = true;
+    }
+    const discount = getComboDiscountPercent(item.variantName, allowedComboDiscounts);
+    if (discount !== null) {
+      const requiredQuantity = Math.max(...comboTiers.filter((t) => t.discount === discount).map((t) => t.count));
+      const current = comboTotals.get(discount);
+      comboTotals.set(discount, { quantity: (current?.quantity || 0) + item.quantity, requiredQuantity });
+    }
+  }
+  const comboShortfalls = [...comboTotals]
+    .filter(([discount, totals]) => !comboQuantityQualifies(discount, totals.quantity, totals.requiredQuantity))
+    .map(([discount, totals]) => ({ discount, ...totals }));
 
   const subtotal = items.reduce((acc, item) => acc + (item.price * item.quantity), 0);
   const isFreeDelivery = freeDeliveryThreshold > 0 && subtotal >= freeDeliveryThreshold;
@@ -228,7 +256,43 @@ export default function CartPage() {
                 </div>
               )}
               
-              {isAcceptingOrders ? (
+              {(hasDisabledComboItem || comboShortfalls.length > 0) && (
+                <div className="mb-5 p-3.5 rounded-2xl bg-amber-50/90 border border-amber-200 text-xs text-amber-950 space-y-1.5 shadow-2xs">
+                  <div className="flex items-center gap-1.5 font-bold text-amber-900">
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span>{hasDisabledComboItem ? "Combo Offer Unavailable" : "Incomplete Combo Bundle"}</span>
+                  </div>
+                  {hasDisabledComboItem ? (
+                    <p className="text-[11px] text-amber-900/85 leading-relaxed">
+                      Custom combo offers are currently paused. Please remove combo items from your cart before checking out.
+                    </p>
+                  ) : (
+                    <p className="text-[11px] text-amber-900/85 leading-relaxed">
+                      {comboShortfalls.map((s) => `Combo ${s.discount}% OFF requires at least ${s.requiredQuantity} items (you have ${s.quantity}).`).join(" ")} Add more items or remove the incomplete combo to continue.
+                    </p>
+                  )}
+                  {!hasDisabledComboItem && (
+                    <Link href="/combo" className="inline-flex items-center gap-1 text-[11px] font-bold text-brand-green hover:underline">
+                      <span>Complete your combo</span> &rarr;
+                    </Link>
+                  )}
+                </div>
+              )}
+
+              {!isAcceptingOrders ? (
+                <div className="space-y-2">
+                  <Button disabled size="lg" className="w-full text-base h-14 opacity-60 cursor-not-allowed">
+                    Orders Temporarily Paused
+                  </Button>
+                  <p className="text-center text-xs text-amber-700 font-medium">
+                    Store ordering is temporarily paused by admin.
+                  </p>
+                </div>
+              ) : (hasDisabledComboItem || comboShortfalls.length > 0) ? (
+                <Button disabled size="lg" className="w-full text-base h-14 opacity-60 cursor-not-allowed">
+                  Complete or Remove Combo to Checkout
+                </Button>
+              ) : (
                 <ScaleOnTap>
                   <ShimmerSheen className="rounded-md">
                     <Button asChild size="lg" className="w-full text-base h-14">
@@ -238,15 +302,6 @@ export default function CartPage() {
                     </Button>
                   </ShimmerSheen>
                 </ScaleOnTap>
-              ) : (
-                <div className="space-y-2">
-                  <Button disabled size="lg" className="w-full text-base h-14 opacity-60 cursor-not-allowed">
-                    Orders Temporarily Paused
-                  </Button>
-                  <p className="text-center text-xs text-amber-700 font-medium">
-                    Store ordering is temporarily paused by admin.
-                  </p>
-                </div>
               )}
               
               <div className="mt-5 text-center text-xs opacity-80 flex flex-col gap-1">

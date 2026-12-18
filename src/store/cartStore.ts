@@ -83,6 +83,8 @@ export function removeCustomerCart() {
 
 let customerCartPersistenceEnabled = false;
 let customerCartPersistenceRevision = 0;
+let cartTouchedBeforeBootstrap = false;
+let cartClearedByOrder = false;
 
 export function getCustomerCartPersistenceRevision() {
   return customerCartPersistenceRevision;
@@ -98,19 +100,32 @@ export function initializeCustomerCartPersistence(
 
   if (isCustomer === true) {
     customerCartPersistenceEnabled = true;
-    useCartStore.setState(loadCustomerCart());
+    if (cartClearedByOrder) {
+      cartClearedByOrder = false;
+      removeCustomerCart();
+      useCartStore.setState({ items: [], appliedCoupon: null });
+      return;
+    }
+    if (!cartTouchedBeforeBootstrap) {
+      useCartStore.setState(loadCustomerCart());
+    }
     saveCustomerCart(useCartStore.getState());
     return;
   }
 
   customerCartPersistenceEnabled = false;
-  useCartStore.getState().clearCart();
-  if (isCustomer === false) removeCustomerCart();
+  if (isCustomer === false) {
+    removeCustomerCart();
+    if (!cartTouchedBeforeBootstrap) {
+      useCartStore.setState({ items: [], appliedCoupon: null });
+    }
+  }
 }
 
 /** Called after a customer sign-in or authenticated profile refresh. */
 export function activateCustomerCartPersistence() {
   customerCartPersistenceRevision += 1;
+  cartClearedByOrder = false;
   const currentCart = useCartStore.getState();
   if (currentCart.items.length === 0 && !currentCart.appliedCoupon) {
     const savedCart = loadCustomerCart();
@@ -126,8 +141,10 @@ export function activateCustomerCartPersistence() {
 export function deactivateCustomerCartPersistence() {
   customerCartPersistenceRevision += 1;
   customerCartPersistenceEnabled = false;
+  cartTouchedBeforeBootstrap = false;
+  cartClearedByOrder = false;
   removeCustomerCart();
-  useCartStore.getState().clearCart();
+  useCartStore.setState({ items: [], appliedCoupon: null });
 }
 
 function matchCartItem(
@@ -150,7 +167,9 @@ export const useCartStore = create<CartStore>()(
       appliedCoupon: null,
       setAppliedCoupon: (coupon) => set({ appliedCoupon: coupon }),
       clearAppliedCoupon: () => set({ appliedCoupon: null }),
-      addItem: (item, quantity = 1) =>
+      addItem: (item, quantity = 1) => {
+        cartTouchedBeforeBootstrap = true;
+        cartClearedByOrder = false;
         set((state) => {
           const max = item.maxQuantity || 10;
           const safeQty = Math.max(1, Number(quantity) || 1);
@@ -165,7 +184,8 @@ export const useCartStore = create<CartStore>()(
             return { items: updatedItems };
           }
           return { items: [...state.items, { ...item, maxQuantity: max, quantity: Math.min(safeQty, max) }] };
-        }),
+        });
+      },
       removeItem: (id, variantId, variantName) =>
         set((state) => {
           const items = state.items.filter((i) => !matchCartItem(i, id, variantId, variantName));
@@ -187,7 +207,12 @@ export const useCartStore = create<CartStore>()(
           });
           return { items: updatedItems };
         }),
-      clearCart: () => set({ items: [], appliedCoupon: null }),
+      clearCart: () => {
+        cartClearedByOrder = true;
+        cartTouchedBeforeBootstrap = false;
+        removeCustomerCart();
+        set({ items: [], appliedCoupon: null });
+      },
     })
 );
 

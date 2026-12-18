@@ -11,15 +11,15 @@ export function resolveTrackingUrl(
 ): string | null {
   if (customTrackingUrl && customTrackingUrl.trim()) {
     const trimmed = customTrackingUrl.trim();
-    if (/^(javascript|data|vbscript):/i.test(trimmed)) return null;
-    try {
-      const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
-      const parsed = new URL(candidate);
-      if (parsed.protocol === "https:" || parsed.protocol === "http:") return parsed.toString();
-    } catch {
-      return null;
+    if (!/^(javascript|data|vbscript):/i.test(trimmed)) {
+      try {
+        const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+        const parsed = new URL(candidate);
+        if (parsed.protocol === "https:" || parsed.protocol === "http:") return parsed.toString();
+      } catch {
+        // Fall through to carrier/trackingNumber URL resolution
+      }
     }
-    return null;
   }
 
   if (!trackingNumber || !trackingNumber.trim()) {

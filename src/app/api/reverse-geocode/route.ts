@@ -13,9 +13,21 @@ export async function GET(request: Request) {
   }
   const { latitude, longitude } = coordinates;
 
-  try {
-    const locationIqKey = process.env.LOCATIONIQ_API_KEY;
-    if (locationIqKey) {
+  let partialLocationIqFallback: {
+    pinCode: string;
+    city: string;
+    state: string;
+    addressLine1: string;
+    addressLine2: string;
+    hasStreetAddress: boolean;
+    displayName?: string;
+  } | null = null;
+  let anyProviderResponded = false;
+  let lastProviderError: unknown = null;
+
+  const locationIqKey = process.env.LOCATIONIQ_API_KEY;
+  if (locationIqKey) {
+    try {
       const locationIqUrl = new URL("https://us1.locationiq.com/v1/reverse");
       locationIqUrl.search = new URLSearchParams({
         key: locationIqKey,
@@ -33,6 +45,7 @@ export async function GET(request: Request) {
         signal: AbortSignal.timeout(5000),
       });
       if (locationIqRes.ok) {
+        anyProviderResponded = true;
         const data = await locationIqRes.json();
         if (data?.address) {
           const addr = data.address;
@@ -45,8 +58,6 @@ export async function GET(request: Request) {
           const pinCode = addr.postcode ? addr.postcode.replace(/\s+/g, "").slice(0, 6) : "";
           const streetAddress = [houseNumber, building, road].filter(Boolean).join(", ");
 
-          // A locality-only result isn't enough for the required street field.
-          // Try Nominatim before returning so it can fill a road when available.
           if (streetAddress) {
             return NextResponse.json({
               success: true,
@@ -59,10 +70,26 @@ export async function GET(request: Request) {
               displayName: data.display_name,
             });
           }
+
+          if (city || state || pinCode) {
+            partialLocationIqFallback = {
+              pinCode,
+              city,
+              state,
+              addressLine1: "",
+              addressLine2: [suburb, addr.village, addr.postcode_area].filter(Boolean).join(", "),
+              hasStreetAddress: false,
+              displayName: data.display_name,
+            };
+          }
         }
       }
+    } catch (error) {
+      lastProviderError = error;
     }
+  }
 
+  try {
     const nominatimUrl = new URL("https://nominatim.openstreetmap.org/reverse");
     nominatimUrl.search = new URLSearchParams({
       lat: String(latitude),
@@ -83,6 +110,7 @@ export async function GET(request: Request) {
     });
 
     if (nominatimRes.ok) {
+      anyProviderResponded = true;
       const data = await nominatimRes.json();
       if (data && data.address) {
         const addr = data.address;
@@ -117,12 +145,17 @@ export async function GET(request: Request) {
         });
       }
     }
+  } catch (error) {
+    lastProviderError = error;
+  }
 
+  try {
     // 2. Fallback to BigDataCloud client geocoder
     const bdcUrl = new URL("https://api.bigdatacloud.net/data/reverse-geocode-client");
     bdcUrl.search = new URLSearchParams({ latitude: String(latitude), longitude: String(longitude), localityLanguage: "en" }).toString();
     const bdcRes = await fetch(bdcUrl, { signal: AbortSignal.timeout(5000) });
     if (bdcRes.ok) {
+      anyProviderResponded = true;
       const bdcData = await bdcRes.json();
       return NextResponse.json({
         success: true,
@@ -137,10 +170,18 @@ export async function GET(request: Request) {
         displayName: `${bdcData.locality || ""}, ${bdcData.city || ""}, ${bdcData.principalSubdivision || ""}`,
       });
     }
-
-    return NextResponse.json({ error: "Could not resolve address" }, { status: 404 });
   } catch (error) {
-    logServerError("security.geocode.provider_failed", error);
+    lastProviderError = error;
+  }
+
+  if (partialLocationIqFallback) {
+    return NextResponse.json({ success: true, ...partialLocationIqFallback });
+  }
+
+  if (!anyProviderResponded && lastProviderError) {
+    logServerError("security.geocode.provider_failed", lastProviderError);
     return NextResponse.json({ error: "Address lookup is temporarily unavailable." }, { status: 502 });
   }
+
+  return NextResponse.json({ error: "Could not resolve address" }, { status: 404 });
 }

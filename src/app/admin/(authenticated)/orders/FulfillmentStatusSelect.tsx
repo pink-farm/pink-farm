@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Loader2, Truck, ExternalLink, X, Check, Edit3 } from "lucide-react";
 import { resolveTrackingUrl } from "@/lib/tracking";
 
@@ -65,6 +66,7 @@ export function FulfillmentStatusSelect({
   initialCarrierName = "",
   initialTrackingUrl = "",
 }: Props) {
+  const router = useRouter();
   const [status, setStatus] = useState(initialStatus || "PENDING");
   const [trackingNumber, setTrackingNumber] = useState(initialTrackingNumber || "");
   const [carrierName, setCarrierName] = useState(initialCarrierName || "");
@@ -111,6 +113,7 @@ export function FulfillmentStatusSelect({
           if (extraFields.trackingUrl !== undefined) setTrackingUrl(extraFields.trackingUrl);
         }
         setJustUpdated(true);
+        router.refresh();
         setTimeout(() => setJustUpdated(false), 2000);
       } else {
         const errorData = await res.json().catch(() => ({}));

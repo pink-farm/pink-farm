@@ -151,8 +151,9 @@ export function pickComboProductData(product: StoreProduct) {
     originalPrice: product.originalPrice,
     imageUrl: product.imageUrl,
     shortDescription: product.shortDescription,
+    stockQuantity: product.stockQuantity,
     variants: Array.isArray(product.variants)
-      ? product.variants.map((v) => ({ packSize: v.packSize }))
+      ? product.variants.map((v) => ({ packSize: v.packSize, stockQuantity: v.stockQuantity, isAvailable: v.isAvailable }))
       : [],
   };
 }

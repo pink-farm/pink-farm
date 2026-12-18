@@ -77,6 +77,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
     if (!parsed.value || typeof parsed.value !== "object" || Array.isArray(parsed.value)) return NextResponse.json({ error: "Product data must be a JSON object." }, { status: 400 });
     const { packSize, ...data } = parseProduct(parsed.value as Record<string, unknown>);
+    let previousSlug: string | null = null;
     const updated = await prisma.$transaction(async (tx) => {
       let existing = isHexId ? await tx.product.findUnique({ where: { id } }) : null;
       if (!existing && data.slug) {
@@ -85,6 +86,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       if (!existing && data.sku) {
         existing = await tx.product.findUnique({ where: { sku: data.sku } });
       }
+      previousSlug = existing?.slug || null;
 
       let product;
       if (existing) {
@@ -101,10 +103,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         });
       }
 
-      const variant = await tx.productVariant.findFirst({ where: { productId: product.id } });
-      if (variant) {
-        await tx.productVariant.updateMany({
-          where: { productId: product.id },
+      const variants = await tx.productVariant.findMany({ where: { productId: product.id }, orderBy: { id: "asc" } });
+      const primaryVariant = variants[0];
+      if (primaryVariant) {
+        await tx.productVariant.update({
+          where: { id: primaryVariant.id },
           data: {
             name: packSize,
             packSize,
@@ -142,9 +145,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }
     } catch {}
 
-    revalidateTag("store-products", "max");
-    revalidateTag(`product-${updated.slug}`, "max");
-    revalidateTag("store-settings", "max");
+    revalidateTag("store-products", { expire: 0 });
+    revalidateTag(`product-${updated.slug}`, { expire: 0 });
+    if (previousSlug && previousSlug !== updated.slug) {
+      revalidateTag(`product-${previousSlug}`, { expire: 0 });
+      revalidatePath(`/products/${previousSlug}`);
+    }
+    revalidateTag("store-settings", { expire: 0 });
     revalidatePath("/admin/products"); revalidatePath("/products"); revalidatePath(`/products/${updated.slug}`); revalidatePath("/"); revalidatePath("/", "layout");
     return NextResponse.json({ success: true });
   } catch (error) {
@@ -195,9 +202,9 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
       await tx.product.delete({ where: { id: targetId } });
       return existing;
     });
-    revalidateTag("store-products", "max");
-    revalidateTag(`product-${product.slug}`, "max");
-    revalidateTag("store-settings", "max");
+    revalidateTag("store-products", { expire: 0 });
+    revalidateTag(`product-${product.slug}`, { expire: 0 });
+    revalidateTag("store-settings", { expire: 0 });
     revalidatePath("/admin/products"); revalidatePath("/admin/settings"); revalidatePath("/products"); revalidatePath(`/products/${product.slug}`); revalidatePath("/"); revalidatePath("/", "layout");
     return NextResponse.json({ success: true });
   } catch (error) {

@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Check, Copy, LockKeyhole, Sparkles, TicketPercent, UserRound, X } from "lucide-react";
 import { formatPrice } from "@/lib/utils";
 import { useCartStore } from "@/store/cartStore";
+import { useSettingsStore } from "@/store/settingsStore";
 
 type AvailableCoupon = {
   code: string;
@@ -25,9 +27,12 @@ type CouponCodeSectionProps = {
 };
 
 export function CouponCodeSection({ subtotal, phone = "" }: CouponCodeSectionProps) {
+  const pathname = usePathname();
   const appliedCoupon = useCartStore((state) => state.appliedCoupon);
   const setAppliedCoupon = useCartStore((state) => state.setAppliedCoupon);
   const clearAppliedCoupon = useCartStore((state) => state.clearAppliedCoupon);
+  const deliveryFeeSetting = useSettingsStore((state) => state.deliveryFee);
+  const freeDeliveryThreshold = useSettingsStore((state) => state.freeDeliveryThreshold);
   const [couponInput, setCouponInput] = useState("");
   const [couponError, setCouponError] = useState("");
   const [isApplyingCoupon, setIsApplyingCoupon] = useState(false);
@@ -114,9 +119,17 @@ export function CouponCodeSection({ subtotal, phone = "" }: CouponCodeSectionPro
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Invalid coupon code.");
+      const discount = Number(result.discount) || 0;
+      const estimatedDeliveryFee = subtotal > 0
+        ? (freeDeliveryThreshold > 0 && subtotal >= freeDeliveryThreshold ? 0 : (deliveryFeeSetting ?? 5000))
+        : 0;
+      const estimatedTotal = Math.round(Math.max(0, subtotal - discount + estimatedDeliveryFee));
+      if (estimatedTotal < 100) {
+        throw new Error("This coupon reduces the payable total below ₹1, which is required for online payment.");
+      }
       setAppliedCoupon({
         code: result.code,
-        discount: Number(result.discount) || 0,
+        discount,
         message: result.message || `${result.code} applied successfully.`,
       });
       setCouponInput("");
@@ -126,7 +139,7 @@ export function CouponCodeSection({ subtotal, phone = "" }: CouponCodeSectionPro
     } finally {
       setIsApplyingCoupon(false);
     }
-  }, [checkCouponAccess, setAppliedCoupon, subtotal, validPhone]);
+  }, [checkCouponAccess, deliveryFeeSetting, freeDeliveryThreshold, setAppliedCoupon, subtotal, validPhone]);
 
   const browseCoupons = async () => {
     setCouponError("");
@@ -315,8 +328,8 @@ export function CouponCodeSection({ subtotal, phone = "" }: CouponCodeSectionPro
               <h2 id="coupon-signin-title" className="mt-3 font-serif text-2xl font-bold text-brand-green">Sign in to unlock coupons</h2>
               <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-gray-600">Available coupons are reserved for Pink Farm customers. Sign in or create an account to browse offers and apply savings to your order.</p>
               <div className="mt-6 grid gap-2.5">
-                <Link href="/login?redirect=%2Fcart" onClick={() => setShowSignInPrompt(false)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-brand-green px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-brand-green-light"><UserRound size={17} /> Sign in to your account</Link>
-                <Link href="/login?register=1&redirect=%2Fcart" onClick={() => setShowSignInPrompt(false)} className="inline-flex items-center justify-center rounded-xl border border-emerald-900/15 bg-white px-5 py-3 text-sm font-bold text-brand-green transition hover:bg-emerald-50">Create an account</Link>
+                <Link href={`/login?redirect=${encodeURIComponent(pathname || "/cart")}`} onClick={() => setShowSignInPrompt(false)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-brand-green px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-brand-green-light"><UserRound size={17} /> Sign in to your account</Link>
+                <Link href={`/login?register=1&redirect=${encodeURIComponent(pathname || "/cart")}`} onClick={() => setShowSignInPrompt(false)} className="inline-flex items-center justify-center rounded-xl border border-emerald-900/15 bg-white px-5 py-3 text-sm font-bold text-brand-green transition hover:bg-emerald-50">Create an account</Link>
                 <button type="button" onClick={() => setShowSignInPrompt(false)} className="mt-1 rounded-xl px-5 py-2.5 text-sm font-semibold text-gray-500 transition hover:bg-gray-100 hover:text-gray-700">Continue as guest</button>
               </div>
               <p className="mt-5 text-[11px] text-gray-400">Your cart will be waiting after you sign in.</p>

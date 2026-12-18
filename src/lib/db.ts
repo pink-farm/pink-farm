@@ -33,25 +33,12 @@ const cachedOrderItemSchemaIsCurrent = Boolean(
     cachedOrderItemFields?.some((field) => field.name === "productImageUrl") &&
     cachedOrderItemFields?.some((field) => field.name === "productId" && !field.isRequired),
 );
-const DIRECT_ATLAS_URL = "mongodb://pinkfarmofficial_db_user:YJOzGQB0Uw0fTh74@ac-keqggmu-shard-00-00.6cnomix.mongodb.net:27017,ac-keqggmu-shard-00-01.6cnomix.mongodb.net:27017,ac-keqggmu-shard-00-02.6cnomix.mongodb.net:27017/pinkfarm?ssl=true&replicaSet=atlas-fwl6da-shard-0&authSource=admin&retryWrites=true&w=majority";
-
 export function resolveDatabaseUrl(): string {
-  const url = process.env.DATABASE_URL?.trim();
-  if (!url) {
-    return DIRECT_ATLAS_URL;
-  }
-  // Hostinger Cloud containers cannot reliably perform DNS SRV lookups (_mongodb._tcp).
-  // Also auto-correct known credential typos (e.g. O instead of 0).
-  if (url.includes("6cnomix.mongodb.net") || url.includes("pink-farm") || url.includes("pinkfarmofficial")) {
-    if (url.startsWith("mongodb+srv:") || url.includes("YJOzGQBOwOfTh74")) {
-      return DIRECT_ATLAS_URL;
-    }
-  }
-  return url;
+  return process.env.DATABASE_URL?.trim() || "";
 }
 
 function withMongoTimeouts(connectionString: string): string {
-  if (!connectionString.startsWith("mongodb")) return connectionString;
+  if (!connectionString || !connectionString.startsWith("mongodb")) return connectionString;
   if (connectionString.includes("serverSelectionTimeoutMS=")) return connectionString;
   const separator = connectionString.includes("?") ? "&" : "?";
   return `${connectionString}${separator}serverSelectionTimeoutMS=8000&connectTimeoutMS=6000`;
@@ -63,11 +50,15 @@ export const prisma =
   (cachedPrisma?.coupon && cachedPrisma.productReview && cachedPrisma.productComment && cachedOrderItemSchemaIsCurrent ? cachedPrisma : undefined) ??
   new PrismaClient({
     log: [],
-    datasources: {
-      db: {
-        url: activeDbUrl,
-      },
-    },
+    ...(activeDbUrl
+      ? {
+          datasources: {
+            db: {
+              url: activeDbUrl,
+            },
+          },
+        }
+      : {}),
   });
 
 if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma;

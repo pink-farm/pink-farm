@@ -32,19 +32,9 @@ try {
     fs.cpSync(prismaSrc, prismaDest, { recursive: true });
   }
 
-  const DIRECT_ATLAS_URL = "mongodb://pinkfarmofficial_db_user:YJOzGQB0Uw0fTh74@ac-keqggmu-shard-00-00.6cnomix.mongodb.net:27017,ac-keqggmu-shard-00-01.6cnomix.mongodb.net:27017,ac-keqggmu-shard-00-02.6cnomix.mongodb.net:27017/pinkfarm?ssl=true&replicaSet=atlas-fwl6da-shard-0&authSource=admin&retryWrites=true&w=majority";
-
   // Ensure .env is present in standalone directory so runtime server.js has all environment variables
   const rootEnv = path.join(rootDir, ".env");
   const standaloneEnv = path.join(standaloneDir, ".env");
-
-  const envDefaults = {
-    DATABASE_URL: DIRECT_ATLAS_URL,
-    SESSION_SECRET: "jEnN6VuJ_oZhhOGp1hk5clXsZEL6dNS1WErW_qp70hX6eKGEpopbXw_qb-nXw1gg",
-    ADMIN_EMAIL: "pinkfarmofficial@gmail.com",
-    ADMIN_PASSWORD: "Pinkfarm@123",
-    TRUST_PROXY: "1",
-  };
 
   const envVars = [
     "DATABASE_URL",
@@ -53,22 +43,22 @@ try {
     "ADMIN_PASSWORD",
     "RAZORPAY_KEY_ID",
     "RAZORPAY_KEY_SECRET",
+    "RAZORPAY_WEBHOOK_SECRET",
     "BREVO_API_KEY",
     "BREVO_FROM_EMAIL",
     "BREVO_FROM_NAME",
+    "LOCATIONIQ_API_KEY",
+    "BLOB_READ_WRITE_TOKEN",
+    "NEXT_PUBLIC_SITE_URL",
+    "SITE_URL",
     "TRUST_PROXY",
   ];
 
   const lines = [];
   for (const key of envVars) {
-    let val = process.env[key] || envDefaults[key];
-    if (key === "DATABASE_URL" && val) {
-      if (val.startsWith("mongodb+srv:") || val.includes("YJOzGQBOwOfTh74")) {
-        val = DIRECT_ATLAS_URL;
-      }
-    }
+    const val = process.env[key] ?? (key === "TRUST_PROXY" ? "1" : undefined);
     if (val) {
-      lines.push(`${key}="${val}"`);
+      lines.push(`${key}=${JSON.stringify(val)}`);
     }
   }
 
@@ -101,7 +91,11 @@ try {
           if (eq > 0) {
             const k = trimmed.slice(0, eq).trim();
             let v = trimmed.slice(eq + 1).trim();
-            if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
+            if (v.startsWith('"') && v.endsWith('"')) {
+              try { v = JSON.parse(v); } catch { v = v.slice(1, -1); }
+            } else if (v.startsWith("'") && v.endsWith("'")) {
+              v = v.slice(1, -1);
+            }
             if (!process.env[k]) process.env[k] = v;
           }
         }

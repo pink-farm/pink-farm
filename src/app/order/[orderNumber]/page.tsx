@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/Button";
 import { ReceiptAction } from "@/components/orders/ReceiptAction";
-import { CheckCircle2, Clock, Truck, ExternalLink } from "lucide-react";
+import { CheckCircle2, Clock, Truck, ExternalLink, AlertCircle, XCircle } from "lucide-react";
 import { CuteAnimatedGiftIcon } from "@/components/checkout/CuteSurpriseGift";
 import { getCustomerSession } from "@/lib/auth";
 import { canAccessOrderReference } from "@/lib/session-policy.mjs";
@@ -11,6 +11,7 @@ import { resolveTrackingUrl } from "@/lib/tracking";
 import type { Prisma } from "@prisma/client";
 import { logServerError } from "@/lib/server-log.mjs";
 import { OrderSuccessEffect } from "@/components/checkout/OrderSuccessEffect";
+import { reconcilePendingRazorpayOrder } from "@/lib/pending-orders";
 export const instant = false;
 
 export default async function OrderPage({
@@ -36,7 +37,21 @@ export default async function OrderPage({
   const customerSession = await getCustomerSession();
   if (!canAccessOrderReference(orderNumber, customerSession?.userId, order.customerId)) notFound();
 
+  if (order.paymentStatus === "PENDING" && order.paymentMethod === "RAZORPAY" && order.gatewayOrderId) {
+    const reconciled = await reconcilePendingRazorpayOrder(order, { cancelIfFailed: true, cancelIfExpired: true });
+    if (reconciled !== "PENDING") {
+      const refreshed = await prisma.order.findUnique({
+        where: { orderNumber },
+        include: { items: { include: { product: true } } },
+      });
+      if (refreshed) order = refreshed;
+    }
+  }
+
   const isSuccess = order.paymentStatus === "PAID";
+  const isCancelled = order.fulfillmentStatus === "CANCELLED";
+  const isFailed = order.paymentStatus === "FAILED";
+  const isRefunded = order.paymentStatus === "REFUNDED";
 
   return (
     <div className="container mx-auto px-4 py-8 md:py-16 max-w-3xl min-w-0 w-full pb-24 sm:pb-16">
@@ -78,6 +93,22 @@ export default async function OrderPage({
                 </a>
               </div>
             </div>
+          </div>
+        ) : isRefunded ? (
+          <div className="flex flex-col items-center">
+             <AlertCircle className="w-20 h-20 text-purple-600 mb-6" />
+             <h1 className="font-serif text-3xl md:text-4xl text-brand-green mb-4">Order Refunded</h1>
+             <p className="text-lg opacity-80 mb-2">Your payment for this order has been refunded.</p>
+             <p className="opacity-70">Please allow 5–7 business days for the refund to reflect in your account.</p>
+          </div>
+        ) : isCancelled || isFailed ? (
+          <div className="flex flex-col items-center">
+             <XCircle className="w-20 h-20 text-red-500 mb-6" />
+             <h1 className="font-serif text-3xl md:text-4xl text-brand-green mb-4">{isCancelled ? "Order Cancelled" : "Payment Failed"}</h1>
+             <p className="text-lg opacity-80 mb-2">
+               {isCancelled ? "This order was cancelled and will not be dispatched." : "Your payment was not completed for this order."}
+             </p>
+             <p className="opacity-70">If any amount was debited, it will be automatically refunded by your bank.</p>
           </div>
         ) : (
           <div className="flex flex-col items-center">

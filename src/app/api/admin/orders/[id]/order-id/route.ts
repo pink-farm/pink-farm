@@ -18,6 +18,9 @@ export async function PATCH(
 
   try {
     const { id } = await params;
+    if (!/^[0-9a-fA-F]{24}$/.test(id)) {
+      return NextResponse.json({ error: "Invalid order ID." }, { status: 400 });
+    }
     const parsed = await readBoundedJson(request, 2048);
     if (!parsed.ok) {
       return NextResponse.json({ error: parsed.error }, { status: parsed.status });
@@ -39,6 +42,14 @@ export async function PATCH(
     const existing = await prisma.order.findUnique({ where: { id } });
     if (!existing) {
       return NextResponse.json({ error: "Order not found." }, { status: 404 });
+    }
+
+    const duplicate = await prisma.order.findFirst({
+      where: { adminOrderId: rawOrderId, id: { not: id } },
+      select: { id: true },
+    });
+    if (duplicate) {
+      return NextResponse.json({ error: "This Order ID is already assigned to another order." }, { status: 409 });
     }
 
     const updatedOrder = await prisma.order.update({

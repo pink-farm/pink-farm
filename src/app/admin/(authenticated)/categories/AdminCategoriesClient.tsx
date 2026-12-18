@@ -191,6 +191,7 @@ export function AdminCategoriesClient({
       showToast(err instanceof Error ? err.message : "Error reordering.", "error");
       // Revert
       setCategories(categories);
+      setStoreSettings({ storeCategories: categories });
     } finally {
       setLoadingAction(null);
     }

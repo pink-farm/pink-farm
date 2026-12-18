@@ -17,7 +17,8 @@ type Product = {
   originalPrice?: number | null;
   imageUrl?: string | null;
   shortDescription?: string | null;
-  variants?: { packSize?: string | null }[];
+  stockQuantity?: number;
+  variants?: { packSize?: string | null; stockQuantity?: number; isAvailable?: boolean }[];
 };
 
 export default function ComboBuilder({ products }: { products: Product[] }) {
@@ -86,9 +87,22 @@ export default function ComboBuilder({ products }: { products: Product[] }) {
   const remainingSlots = Math.max(0, tier.count - totalSelectedCount);
   const isComplete = totalSelectedCount === tier.count;
 
+  const getProductComboStock = (p: Product) => {
+    const primaryVariant = p.variants?.[0];
+    if (primaryVariant) {
+      if (primaryVariant.isAvailable === false) return 0;
+      if (typeof primaryVariant.stockQuantity === "number") return primaryVariant.stockQuantity;
+    }
+    return typeof p.stockQuantity === "number" ? p.stockQuantity : 20;
+  };
+
   // Add 1 quantity of a product
   const incrementProduct = (id: string) => {
     if (totalSelectedCount >= tier.count) return;
+    const product = comboProducts.find((p) => p.id === id);
+    const maxStock = product ? getProductComboStock(product) : 20;
+    const current = currentCounts[id] || 0;
+    if (current >= maxStock) return;
     setSelectedCounts((prev) => {
       const tierCounts = { ...(prev[activeTier] || {}) };
       tierCounts[id] = (tierCounts[id] || 0) + 1;
@@ -147,6 +161,7 @@ export default function ComboBuilder({ products }: { products: Product[] }) {
   // Checkout with combo items
   const handleShopCombo = () => {
     selectedItemsDetails.forEach(({ product, quantity, comboUnitPrice }) => {
+      const maxStock = getProductComboStock(product);
       addItem(
         {
           id: product.id,
@@ -154,7 +169,7 @@ export default function ComboBuilder({ products }: { products: Product[] }) {
           slug: product.slug,
           price: comboUnitPrice,
           imageUrl: product.imageUrl ?? "",
-          maxQuantity: 10,
+          maxQuantity: Math.max(1, Math.min(Math.max(10, tier.count), maxStock)),
           variantId: undefined,
           variantName: `Combo ${tier.discount}% OFF`,
         },

@@ -18,11 +18,14 @@ export async function PATCH(request: Request) {
     }
     const product = await prisma.$transaction(async (tx) => {
       const updated = await tx.product.update({ where: { id: productId }, data: { stockQuantity, isAvailable: stockQuantity > 0 } });
-      await tx.productVariant.updateMany({ where: { productId }, data: { stockQuantity, isAvailable: stockQuantity > 0 } });
+      const variants = await tx.productVariant.findMany({ where: { productId }, orderBy: { id: "asc" }, select: { id: true } });
+      if (variants.length === 1) {
+        await tx.productVariant.update({ where: { id: variants[0].id }, data: { stockQuantity, isAvailable: stockQuantity > 0 } });
+      }
       return updated;
     });
-    revalidateTag("store-products", "max");
-    revalidateTag(`product-${product.slug}`, "max");
+    revalidateTag("store-products", { expire: 0 });
+    revalidateTag(`product-${product.slug}`, { expire: 0 });
     revalidatePath("/admin/products"); revalidatePath("/products"); revalidatePath(`/products/${product.slug}`); revalidatePath("/");
     return NextResponse.json({ success: true, stockQuantity: product.stockQuantity });
   } catch (error) {

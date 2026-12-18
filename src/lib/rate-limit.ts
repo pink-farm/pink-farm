@@ -3,13 +3,13 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { getTrustedClientIp } from "@/lib/request-security.mjs";
 
-const DEFAULT_SESSION_SECRET = "jEnN6VuJ_oZhhOGp1hk5clXsZEL6dNS1WErW_qp70hX6eKGEpopbXw_qb-nXw1gg";
-
 function getSessionSecret() {
   const secret = process.env.SESSION_SECRET;
   if (secret && secret.length >= 32) return secret;
-  if (process.env.NODE_ENV === "development") return "local-development-only-change-me-32-chars";
-  return DEFAULT_SESSION_SECRET;
+  if (process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test") {
+    return "local-development-only-change-me-32-chars";
+  }
+  throw new Error("SESSION_SECRET must be configured with at least 32 characters in production.");
 }
 
 /** Shared MongoDB-backed fixed-window limiter for authentication endpoints. */

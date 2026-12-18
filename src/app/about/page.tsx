@@ -211,11 +211,9 @@ export default async function AboutPage() {
                 </a>
               </ScaleOnTap>
               <ScaleOnTap>
-                <Link href="/contact">
-                  <Button variant="outline" size="lg" className="rounded-full px-8 py-4 border-brand-green/30 hover:bg-brand-green hover:text-white transition-all duration-300">
-                    Contact Us
-                  </Button>
-                </Link>
+                <Button asChild variant="outline" size="lg" className="rounded-full px-8 py-4 border-brand-green/30 hover:bg-brand-green hover:text-white transition-all duration-300">
+                  <Link href="/contact">Contact Us</Link>
+                </Button>
               </ScaleOnTap>
             </div>
           </FadeIn>

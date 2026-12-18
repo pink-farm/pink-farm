@@ -636,6 +636,10 @@ export default function StoreSettingsPage() {
       return;
     }
     setCoupons((current) => current.filter((coupon) => coupon.id !== id));
+    if (editingCouponId === id) {
+      setEditingCouponId(null);
+      setCouponDraft(emptyCoupon);
+    }
   };
 
   const handleHeroImageUpload = async (
@@ -3006,12 +3010,14 @@ export default function StoreSettingsPage() {
                 <span>Discount Type</span>
                 <select
                   value={couponDraft.discountType}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const nextType = e.target.value as CouponDraft["discountType"];
                     setCouponDraft({
                       ...couponDraft,
-                      discountType: e.target.value as CouponDraft["discountType"],
-                    })
-                  }
+                      discountType: nextType,
+                      ...(nextType === "FIXED" ? { maximumDiscount: "" } : {}),
+                    });
+                  }}
                   className="w-full rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-sm font-normal focus:outline-none focus:border-brand-green focus:ring-2 focus:ring-brand-green/15 transition-all"
                 >
                   <option value="FIXED">Fixed Amount (₹)</option>

@@ -20,15 +20,15 @@ export async function getCachedStoreProducts(includeUnavailable: boolean = false
       }),
     );
 
-    if (products && products.length > 0) {
+    if (products) {
       cacheLife("hours");
       return (products as unknown as StoreProduct[]).map(serializeStoreProductMedia);
     }
   } catch {
-    // Fall through to fallback cache so transient DB outages recover gracefully.
+    // Fall through to short-lived fallback cache so transient DB outages recover quickly.
   }
 
-  cacheLife("hours");
+  cacheLife({ revalidate: 15, expire: 3600 });
   const fallback = includeUnavailable
     ? FALLBACK_PRODUCTS
     : FALLBACK_PRODUCTS.filter((p) => p.isAvailable !== false);
@@ -54,17 +54,12 @@ export async function getCachedStoreProductBySlug(slug: string): Promise<StorePr
     );
 
     cacheLife("hours");
-    if (product) {
-      return serializeStoreProductMedia(product as unknown as StoreProduct);
-    }
+    return product ? serializeStoreProductMedia(product as unknown as StoreProduct) : null;
   } catch {
-    cacheLife("hours");
+    cacheLife({ revalidate: 15, expire: 3600 });
     const fallback = FALLBACK_PRODUCTS.find((p) => p.slug === normalizedSlug);
     return fallback ? serializeStoreProductMedia(fallback) : null;
   }
-
-  const fallback = FALLBACK_PRODUCTS.find((p) => p.slug === normalizedSlug);
-  return fallback ? serializeStoreProductMedia(fallback) : null;
 }
 
 export async function getCachedStoreSettings() {
@@ -84,6 +79,7 @@ export async function getCachedStoreSettings() {
           heroMainImage: true,
           heroGheeImage: true,
           heroAlmondsImage: true,
+          heroVideo: true,
           heroVideoOpacity: true,
           heartProductId: true,
           heartProductTitle: true,
@@ -138,18 +134,19 @@ export async function getCachedStoreSettings() {
       8_000,
       { isolateCooldown: true },
     );
-    cacheLife("hours");
     if (settings) {
+      cacheLife("hours");
       return serializeStoreSettingsMedia({
         ...settings,
-        heroVideo: "",
+        heroVideo: settings.heroVideo || "",
         freeDeliveryThreshold: settings.freeDeliveryThreshold ?? DEFAULT_SETTINGS.freeDeliveryThreshold,
       });
     }
   } catch {
-    cacheLife("hours");
+    cacheLife({ revalidate: 15, expire: 3600 });
     return serializeStoreSettingsMedia(DEFAULT_SETTINGS);
   }
+  cacheLife({ revalidate: 60, expire: 3600 });
   return serializeStoreSettingsMedia(DEFAULT_SETTINGS);
 }
 
@@ -234,17 +231,18 @@ export async function getCachedPublicStoreSettings() {
       8_000,
       { isolateCooldown: true },
     );
-    cacheLife("hours");
     if (settings) {
+      cacheLife("hours");
       return {
         ...settings,
         freeDeliveryThreshold: settings.freeDeliveryThreshold ?? DEFAULT_SETTINGS.freeDeliveryThreshold,
       };
     }
   } catch {
-    cacheLife("hours");
+    cacheLife({ revalidate: 15, expire: 3600 });
     return fallback;
   }
+  cacheLife({ revalidate: 60, expire: 3600 });
   return fallback;
 }
 
@@ -270,7 +268,7 @@ export async function getCachedRawProductMedia(productId: string) {
     cacheLife("hours");
     return product;
   } catch {
-    cacheLife("hours");
+    cacheLife({ revalidate: 15, expire: 3600 });
     return null;
   }
 }
@@ -292,7 +290,7 @@ export async function getCachedRawSettingsMedia(field: SettingsMediaField): Prom
     const val = settings ? (settings as Record<string, unknown>)[field] : null;
     return typeof val === "string" ? val : null;
   } catch {
-    cacheLife("hours");
+    cacheLife({ revalidate: 15, expire: 3600 });
     return null;
   }
 }

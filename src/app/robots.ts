@@ -6,11 +6,12 @@ export default function robots(): MetadataRoute.Robots {
       {
         userAgent: "*",
         allow: "/",
-        disallow: ["/admin/", "/api/admin/"],
+        disallow: ["/admin/", "/api/", "/test-loader"],
       },
       {
         userAgent: "Googlebot-Image",
         allow: "/",
+        disallow: ["/admin/", "/api/", "/test-loader"],
       },
     ],
     sitemap: "https://pinkfarm.in/sitemap.xml",

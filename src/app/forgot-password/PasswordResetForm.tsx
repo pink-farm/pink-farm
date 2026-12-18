@@ -81,7 +81,7 @@ export function PasswordResetForm() {
       if (step === "request") {
         setNotice(result.message || "If an account matches that email, a reset code will arrive shortly.");
         setStep("verify");
-        setResendCountdown(50);
+        setResendCountdown(60);
       } else {
         setNotice(result.message || "Your password has been updated.");
         setStep("success");
@@ -109,10 +109,10 @@ export function PasswordResetForm() {
       if (!response.ok) throw new Error(result.error || "We couldn’t send another code.");
       setCode("");
       setNotice("A fresh verification code has been sent. Use the newest code in your inbox.");
-      setResendCountdown(50);
+      setResendCountdown(60);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "We couldn’t send another code.");
-      if (requestError instanceof Error && /wait a minute/i.test(requestError.message)) setResendCountdown(50);
+      if (requestError instanceof Error && /wait a minute/i.test(requestError.message)) setResendCountdown(60);
     } finally {
       setBusy(false);
     }

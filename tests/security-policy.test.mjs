@@ -280,6 +280,19 @@ test("safe redirect targets never leak 0.0.0.0 bind hosts and preserve public or
     url: "https://pinkfarm.in/",
     isRelative: false,
   });
+
+  const previousSiteUrl = process.env.SITE_URL;
+  process.env.SITE_URL = "https://pinkfarm.in";
+  try {
+    const spoofedXfhReq = new Request("http://0.0.0.0:3000/api/razorpay/callback", {
+      method: "POST",
+      headers: { host: "pinkfarm.in", "x-forwarded-host": "evil.example", "x-forwarded-proto": "https" },
+    });
+    assert.equal(resolvePublicOrigin(spoofedXfhReq), "https://pinkfarm.in");
+  } finally {
+    if (previousSiteUrl === undefined) delete process.env.SITE_URL;
+    else process.env.SITE_URL = previousSiteUrl;
+  }
 });
 
 test("same-origin mutation check respects forwarded host and protocol behind reverse proxies", () => {

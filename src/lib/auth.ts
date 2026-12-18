@@ -15,13 +15,15 @@ async function ensureConnection() {
   }
 }
 
-const DEFAULT_SESSION_SECRET = "jEnN6VuJ_oZhhOGp1hk5clXsZEL6dNS1WErW_qp70hX6eKGEpopbXw_qb-nXw1gg";
-
 function getEncodedKey() {
-  const secret = (process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 32)
-    ? process.env.SESSION_SECRET
-    : (process.env.NODE_ENV === "development" ? "local-development-only-change-me-32-chars" : DEFAULT_SESSION_SECRET);
-  return new TextEncoder().encode(secret);
+  const secret = process.env.SESSION_SECRET;
+  if (secret && secret.length >= 32) {
+    return new TextEncoder().encode(secret);
+  }
+  if (process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test") {
+    return new TextEncoder().encode("local-development-only-change-me-32-chars");
+  }
+  throw new Error("SESSION_SECRET must be configured with at least 32 characters in production.");
 }
 
 export const ADMIN_COOKIE_NAME = "admin_session";

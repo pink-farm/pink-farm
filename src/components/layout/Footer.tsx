@@ -118,7 +118,7 @@ export function Footer() {
           <ul className="space-y-4 opacity-90">
             <li><Link href="/products" className="hover:text-brand-pink transition-colors">All Products</Link></li>
             <li><Link href="/products?category=makhana" className="hover:text-brand-pink transition-colors">Makhana</Link></li>
-            <li><Link href="/products?category=everyday" className="hover:text-brand-pink transition-colors">Everyday Essentials</Link></li>
+            <li><Link href="/products?category=pantry" className="hover:text-brand-pink transition-colors">Pantry</Link></li>
           </ul>
         </div>
 

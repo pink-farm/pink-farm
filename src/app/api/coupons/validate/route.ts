@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { getCustomerSession } from "@/lib/auth";
 import { calculateCouponDiscount, getCouponFailure } from "@/lib/coupons";
 import { readBoundedJson } from "@/lib/request-security.mjs";
+import { releaseExpiredPendingOrders } from "@/lib/pending-orders";
 
 export async function POST(request: Request) {
   try {
@@ -22,6 +23,7 @@ export async function POST(request: Request) {
     const coupon = await prisma.coupon.findUnique({ where: { code } });
     if (!coupon) return NextResponse.json({ error: "Invalid coupon code." }, { status: 404 });
     const customerId = typeof session?.userId === "string" && /^[0-9a-fA-F]{24}$/.test(session.userId) ? session.userId : undefined;
+    await releaseExpiredPendingOrders();
     const failure = await getCouponFailure({ coupon, subtotal, phone: phone.length === 10 ? phone : undefined, customerId });
     if (failure) return NextResponse.json({ error: failure }, { status: 400 });
     const discount = calculateCouponDiscount(coupon, subtotal);

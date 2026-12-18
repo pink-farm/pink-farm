@@ -1,9 +1,17 @@
 import { NextResponse } from "next/server";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { ADMIN_EMAIL, createSession } from "@/lib/auth";
 import bcrypt from "bcrypt";
 import { clearAuthRequestRateLimit, consumeAuthRequestRateLimit, pruneAuthRateLimits } from "@/lib/rate-limit";
 import { isSameOriginMutation, readBoundedJson } from "@/lib/request-security.mjs";
+import { logServerError } from "@/lib/server-log.mjs";
+
+function timingSafePasswordEquals(supplied: string, configured: string): boolean {
+  const a = createHash("sha256").update(supplied).digest();
+  const b = createHash("sha256").update(configured).digest();
+  return timingSafeEqual(a, b);
+}
 
 export async function POST(request: Request) {
   if (!isSameOriginMutation(request)) return NextResponse.json({ error: "Cross-origin request rejected." }, { status: 403 });
@@ -24,8 +32,8 @@ export async function POST(request: Request) {
       limit = await consumeAuthRequestRateLimit(request, "admin-login", ADMIN_EMAIL, 8, 15 * 60_000, 20);
       await pruneAuthRateLimits();
     } catch (e) {
-      console.error("security.auth_rate_limit_unavailable", { scope: "admin-login", error: e });
-      limit = { allowed: true, retryAfterSeconds: 0 };
+      logServerError("security.auth_rate_limit_unavailable", e);
+      return NextResponse.json({ error: "Unable to verify sign-in right now. Please try again." }, { status: 503 });
     }
     if (!limit.allowed) {
       console.warn("security.auth_rate_limit.activated", { scope: "admin-login" });
@@ -35,7 +43,8 @@ export async function POST(request: Request) {
     try {
       user = await prisma.adminUser.findUnique({ where: { email: ADMIN_EMAIL } });
     } catch (dbError) {
-      console.warn("security.admin_login.db_lookup_fallback", dbError);
+      logServerError("security.admin_login.db_lookup_failed", dbError);
+      return NextResponse.json({ error: "Unable to sign in right now. Please try again." }, { status: 503 });
     }
 
     let authenticated = false;
@@ -45,10 +54,11 @@ export async function POST(request: Request) {
       userId = user.id;
       authenticated = await bcrypt.compare(password, user.password);
     } else {
-      const fallbackPassword = process.env.ADMIN_PASSWORD || "Pinkfarm@123";
-      if (password === fallbackPassword) {
-        authenticated = true;
+      const configuredPassword = process.env.ADMIN_PASSWORD?.trim();
+      if (!configuredPassword) {
+        return NextResponse.json({ error: "Administrator sign-in is not configured." }, { status: 503 });
       }
+      authenticated = timingSafePasswordEquals(password, configuredPassword);
     }
 
     if (!authenticated) {
@@ -63,7 +73,7 @@ export async function POST(request: Request) {
     console.info("security.admin_login.succeeded");
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error("security.admin_login.error", error);
+    logServerError("security.admin_login.error", error);
     return NextResponse.json({ error: "Unable to sign in right now. Please try again." }, { status: 500 });
   }
 }

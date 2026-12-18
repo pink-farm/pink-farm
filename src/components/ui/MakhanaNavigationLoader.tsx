@@ -220,10 +220,17 @@ export function MakhanaNavigationLoader() {
         customEvent.detail?.pathname ||
         (typeof window !== "undefined" ? window.location.pathname + window.location.search : "");
 
-      const routeCommitted = Boolean(
+      const redirectedBackToOrigin = Boolean(
         originUrlRef.current &&
-          arrivedUrl !== originUrlRef.current &&
-          currentRouteUrl !== originUrlRef.current,
+          targetUrlRef.current &&
+          targetUrlRef.current !== originUrlRef.current &&
+          arrivedUrl === originUrlRef.current,
+      );
+      const routeCommitted = Boolean(
+        redirectedBackToOrigin ||
+          (originUrlRef.current &&
+            arrivedUrl !== originUrlRef.current &&
+            currentRouteUrl !== originUrlRef.current),
       );
       if (!routeCommitted) {
         return;

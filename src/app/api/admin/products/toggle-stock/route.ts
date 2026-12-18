@@ -42,8 +42,9 @@ export async function POST(request: Request) {
     }
 
     if (isAvailable) {
-      const variant = await prisma.productVariant.findFirst({ where: { productId: target.id } });
-      if (variant ? variant.stockQuantity <= 0 : target.stockQuantity <= 0) {
+      const variants = await prisma.productVariant.findMany({ where: { productId: target.id }, select: { stockQuantity: true } });
+      const hasStock = variants.length > 0 ? variants.some((v) => v.stockQuantity > 0) : target.stockQuantity > 0;
+      if (!hasStock) {
         return NextResponse.json({ error: "Add inventory before marking this product in stock." }, { status: 409 });
       }
     }
@@ -60,8 +61,8 @@ export async function POST(request: Request) {
       data: { isAvailable },
     });
 
-    revalidateTag("store-products", "max");
-    revalidateTag(`product-${updatedProduct.slug}`, "max");
+    revalidateTag("store-products", { expire: 0 });
+    revalidateTag(`product-${updatedProduct.slug}`, { expire: 0 });
     revalidatePath("/admin/products");
     revalidatePath("/products");
     revalidatePath("/");
