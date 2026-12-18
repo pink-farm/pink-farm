@@ -18,6 +18,17 @@ type StoreProduct = { id: string; name: string; slug: string; imageUrl: string; 
 export async function POST(request: Request) {
   if (!isSameOriginMutation(request)) return NextResponse.json({ error: "Cross-origin request rejected." }, { status: 403 });
   try {
+    const customerSession = await getCustomerSession();
+    const customerId = (customerSession?.userId && /^[0-9a-fA-F]{24}$/.test(String(customerSession.userId)))
+      ? String(customerSession.userId)
+      : undefined;
+    if (!customerSession || !customerId) {
+      return NextResponse.json(
+        { error: "Please sign in to place an order.", code: "CUSTOMER_LOGIN_REQUIRED" },
+        { status: 401 }
+      );
+    }
+
     const parsed = await readBoundedJson(request, 10_000_000);
     if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
     if (!parsed.value || typeof parsed.value !== "object" || Array.isArray(parsed.value)) return NextResponse.json({ error: "Order details must be a JSON object." }, { status: 400 });
@@ -226,14 +237,7 @@ export async function POST(request: Request) {
     // Validate coupon against server-calculated subtotal and customer identity.
     let discount = 0;
     const rawCoupon = couponCode || rawDetails.couponCode;
-    const customerSession = await getCustomerSession();
     const normalizedCoupon = rawCoupon ? String(rawCoupon).trim().toUpperCase() : "";
-    if (normalizedCoupon && !customerSession) {
-      return NextResponse.json({ error: "Please sign in to use coupons.", code: "CUSTOMER_LOGIN_REQUIRED" }, { status: 401 });
-    }
-    const customerId = (customerSession?.userId && /^[0-9a-fA-F]{24}$/.test(String(customerSession.userId)))
-      ? String(customerSession.userId)
-      : undefined;
     let coupon: Awaited<ReturnType<typeof prisma.coupon.findUnique>> = null;
     if (normalizedCoupon) {
       coupon = await prisma.coupon.findUnique({ where: { code: normalizedCoupon } });

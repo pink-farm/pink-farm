@@ -234,15 +234,15 @@ export default function CartPage() {
                 <span>₹{formatPrice(total)}</span>
               </div>
 
-              {/* Guest Checkout Disclaimer Notice if not logged in */}
+              {/* Sign In Required Notice if not logged in */}
               {!isLoggedIn && (
                 <div className="mb-5 p-3.5 rounded-2xl bg-amber-50/90 border border-amber-200 text-xs text-amber-950 space-y-1.5 shadow-2xs">
                   <div className="flex items-center gap-1.5 font-bold text-amber-900">
                     <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-                    <span>Guest Checkout Disclaimer</span>
+                    <span>Sign In Required to Place Orders</span>
                   </div>
                   <p className="text-[11px] text-amber-900/80 leading-relaxed">
-                    Ordering as a guest means you <strong>won&apos;t be able to track your package live</strong>, view order history, or access past receipts.
+                    Please log in or create an account before checkout so your order is linked to your account for live tracking and receipts.
                   </p>
                   <div className="pt-0.5">
                     <Link 
@@ -250,7 +250,7 @@ export default function CartPage() {
                       className="inline-flex items-center gap-1 text-[11px] font-bold text-brand-green hover:underline"
                     >
                       <LogIn className="w-3 h-3" />
-                      <span>Log in / Sign up to enable tracking</span> &rarr;
+                      <span>Log in / Sign up to continue</span> &rarr;
                     </Link>
                   </div>
                 </div>
@@ -292,6 +292,16 @@ export default function CartPage() {
                 <Button disabled size="lg" className="w-full text-base h-14 opacity-60 cursor-not-allowed">
                   Complete or Remove Combo to Checkout
                 </Button>
+              ) : !isLoggedIn ? (
+                <ScaleOnTap>
+                  <ShimmerSheen className="rounded-md">
+                    <Button asChild size="lg" className="w-full text-base h-14">
+                      <Link href="/login?redirect=/checkout">
+                        <LogIn className="mr-2 h-5 w-5" /> Sign In to Checkout <ArrowRight className="ml-2 h-5 w-5" />
+                      </Link>
+                    </Button>
+                  </ShimmerSheen>
+                </ScaleOnTap>
               ) : (
                 <ScaleOnTap>
                   <ShimmerSheen className="rounded-md">
@@ -309,7 +319,7 @@ export default function CartPage() {
                 <p className="text-[11px] text-brand-charcoal/70">
                   {isLoggedIn 
                     ? "✓ Logged in • Your order will be linked to your account for live tracking" 
-                    : "Guest checkout supported • Logging in recommended for tracking"}
+                    : "Sign in required to place orders & track deliveries"}
                 </p>
               </div>
             </div>

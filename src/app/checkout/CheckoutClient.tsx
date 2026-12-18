@@ -128,6 +128,8 @@ export function CheckoutClient() {
   const searchParams = useSearchParams();
   const urlError = searchParams?.get("error")?.trim() || "";
   const isLoggedIn = useCustomerStore((state) => state.isLoggedIn);
+  const sessionIsCustomer = useSessionStore((state) => state.isCustomer);
+  const effectiveLoggedIn = isLoggedIn || sessionIsCustomer === true;
   const profile = useCustomerStore((state) => state.profile);
   const addresses = useCustomerStore((state) => state.addresses);
   const hydrateCustomer = useCustomerStore((state) => state.hydrateCustomer);
@@ -223,9 +225,9 @@ export function CheckoutClient() {
     /* eslint-enable react-hooks/set-state-in-effect */
   }, [reset, isLoggedIn, addresses, profile, isDirty]);
 
-  // Hydrate saved addresses if customer signed in via /login?redirect=/checkout
+  // Hydrate customer profile and saved addresses if customer signed in or localStorage was cleared
   useEffect(() => {
-    if (!mounted || !isLoggedIn || addresses.length > 0) return;
+    if (!mounted || (isLoggedIn && addresses.length > 0)) return;
     let cancelled = false;
     fetch("/api/customer/profile", { cache: "no-store" })
       .then(async (res) => {
@@ -238,6 +240,7 @@ export function CheckoutClient() {
         if (!res.ok) return;
         const data = await res.json();
         if (!cancelled && data?.profile) {
+          useSessionStore.getState().setSession({ isCustomer: true });
           hydrateCustomer({
             profile: data.profile,
             addresses: Array.isArray(data.addresses) ? data.addresses : [],
@@ -435,6 +438,11 @@ export function CheckoutClient() {
   };
 
   const handlePayOrder = async (data: CheckoutFormValues) => {
+    if (!effectiveLoggedIn) {
+      setError("Please sign in to place an order.");
+      router.push("/login?redirect=/checkout");
+      return;
+    }
     if (!isAcceptingOrders) {
       setError("Online orders are currently paused by the store admin. Please try again later.");
       return;
@@ -471,6 +479,11 @@ export function CheckoutClient() {
 
       if (!res.ok) {
         console.error("[Checkout Failure]", { status: res.status, error: responseData.error, code: responseData.code });
+        if (res.status === 401 || responseData.code === "CUSTOMER_LOGIN_REQUIRED") {
+          logoutCustomer();
+          useSessionStore.getState().setSession({ isCustomer: false });
+          router.push("/login?redirect=/checkout");
+        }
         throw new Error(responseData.error || "Failed to process payment");
       }
 
@@ -587,7 +600,7 @@ export function CheckoutClient() {
       {/* Checkout Form */}
       <div className="flex-[2]">
         {/* Disclaimer for Login / Authenticated Status Banner */}
-        {isLoggedIn ? (
+        {effectiveLoggedIn ? (
           <div className="bg-gradient-to-r from-emerald-50 via-teal-50/50 to-emerald-50 border border-emerald-200 rounded-2xl p-4 sm:p-5 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
             <div className="flex items-start sm:items-center gap-3">
               <div className="w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
@@ -621,24 +634,19 @@ export function CheckoutClient() {
             )}
           </div>
         ) : (
-          /* Prominent Guest Ordering Disclaimer Box */
+          /* Sign In Required Notice when customer session is missing */
           <div className="bg-gradient-to-br from-amber-50 via-orange-50/30 to-amber-50/70 border-2 border-amber-300/90 rounded-2xl p-4 sm:p-5 mb-6 shadow-sm">
-            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-3 border-b border-amber-200/80">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-start gap-3">
                 <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-xs mt-0.5">
                   <AlertTriangle className="w-5 h-5" />
                 </div>
                 <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="font-serif font-bold text-base text-amber-950">
-                      Ordering as Guest? Important Notice
-                    </h3>
-                    <span className="text-[10px] font-bold bg-amber-200 text-amber-900 px-2 py-0.5 rounded-full uppercase tracking-wider border border-amber-300">
-                      Guest Mode
-                    </span>
-                  </div>
+                  <h3 className="font-serif font-bold text-base text-amber-950">
+                    Sign In Required to Place Your Order
+                  </h3>
                   <p className="text-xs text-amber-900/85 mt-1 leading-relaxed">
-                    We recommend logging in before checkout. Please review the <strong>disadvantages of ordering as a guest:</strong>
+                    Please log in or create an account to complete checkout, track your order live, and access receipts.
                   </p>
                 </div>
               </div>
@@ -650,48 +658,6 @@ export function CheckoutClient() {
                 <LogIn className="w-3.5 h-3.5" />
                 <span>Log In / Sign Up</span>
               </Link>
-            </div>
-
-            {/* List of Disadvantages of ordering as guest */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-3.5">
-              <div className="flex items-start gap-2 bg-white/75 p-2.5 rounded-xl border border-amber-200/70 text-xs text-amber-950 shadow-2xs">
-                <span className="text-rose-600 font-bold shrink-0 mt-0.5 text-sm leading-none">✕</span>
-                <div>
-                  <strong className="block text-amber-950 font-bold">Unable to Track Order in Real-Time</strong>
-                  <span className="text-[11px] text-amber-900/80">Guest orders cannot be tracked via your account dashboard or live delivery timeline.</span>
-                </div>
-              </div>
-
-              <div className="flex items-start gap-2 bg-white/75 p-2.5 rounded-xl border border-amber-200/70 text-xs text-amber-950 shadow-2xs">
-                <span className="text-rose-600 font-bold shrink-0 mt-0.5 text-sm leading-none">✕</span>
-                <div>
-                  <strong className="block text-amber-950 font-bold">No Order History &amp; Receipts</strong>
-                  <span className="text-[11px] text-amber-900/80">You won&apos;t be able to look up previous orders or access order receipts later.</span>
-                </div>
-              </div>
-
-              <div className="flex items-start gap-2 bg-white/75 p-2.5 rounded-xl border border-amber-200/70 text-xs text-amber-950 shadow-2xs">
-                <span className="text-rose-600 font-bold shrink-0 mt-0.5 text-sm leading-none">✕</span>
-                <div>
-                  <strong className="block text-amber-950 font-bold">Addresses Won&apos;t Be Saved</strong>
-                  <span className="text-[11px] text-amber-900/80">Delivery details are not saved for 1-click reordering; you will need to re-type them next time.</span>
-                </div>
-              </div>
-
-              <div className="flex items-start gap-2 bg-white/75 p-2.5 rounded-xl border border-amber-200/70 text-xs text-amber-950 shadow-2xs">
-                <span className="text-rose-600 font-bold shrink-0 mt-0.5 text-sm leading-none">✕</span>
-                <div>
-                  <strong className="block text-amber-950 font-bold">No 1-Click Fast Reordering</strong>
-                  <span className="text-[11px] text-amber-900/80">Reordering favourite snacks takes longer without an account order dashboard.</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-3 pt-2.5 border-t border-amber-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-amber-900/80">
-              <span className="italic">
-                Prefer to proceed without logging in? You may still complete your delivery details below.
-              </span>
-
             </div>
           </div>
         )}
@@ -1014,27 +980,36 @@ export function CheckoutClient() {
             </div>
           </div>
           
-          <Button 
-            type="submit"
-            form="checkout-form"
-            size="lg" 
-            className="w-full text-base h-14 shadow-md hover:shadow-lg transition-colors font-bold cursor-pointer [transform:translateZ(0)] [backface-visibility:hidden]"
-            disabled={isProcessing || !isAcceptingOrders}
-          >
-            {isProcessing ? (
-              <span className="flex items-center justify-center gap-2">
-                <MakhanaLoader size="xs" text="" subtext="" speedSec={1.2} />
-                <span>Opening secure checkout...</span>
-              </span>
-            ) : !isAcceptingOrders ? (
-              "Orders Temporarily Paused"
-            ) : (
-              <span className="flex items-center justify-center gap-2">
-                <Lock size={16} />
-                <span>Place Order · ₹{formatPrice(total)}</span>
-              </span>
-            )}
-          </Button>
+          {!effectiveLoggedIn ? (
+            <Button asChild size="lg" className="w-full text-base h-14 shadow-md hover:shadow-lg transition-colors font-bold">
+              <Link href="/login?redirect=/checkout">
+                <LogIn size={16} className="mr-2" />
+                <span>Sign In to Place Order</span>
+              </Link>
+            </Button>
+          ) : (
+            <Button 
+              type="submit"
+              form="checkout-form"
+              size="lg" 
+              className="w-full text-base h-14 shadow-md hover:shadow-lg transition-colors font-bold cursor-pointer [transform:translateZ(0)] [backface-visibility:hidden]"
+              disabled={isProcessing || !isAcceptingOrders}
+            >
+              {isProcessing ? (
+                <span className="flex items-center justify-center gap-2">
+                  <MakhanaLoader size="xs" text="" subtext="" speedSec={1.2} />
+                  <span>Opening secure checkout...</span>
+                </span>
+              ) : !isAcceptingOrders ? (
+                "Orders Temporarily Paused"
+              ) : (
+                <span className="flex items-center justify-center gap-2">
+                  <Lock size={16} />
+                  <span>Place Order · ₹{formatPrice(total)}</span>
+                </span>
+              )}
+            </Button>
+          )}
 
           {isProcessing && (
             <MakhanaLoader
