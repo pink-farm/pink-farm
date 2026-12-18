@@ -170,16 +170,7 @@ export function Footer() {
 
       <div className="container mx-auto px-4 mt-8 pt-8 border-t border-brand-green-light/30 flex flex-col md:flex-row items-center justify-between text-xs text-brand-ivory/80">
         <p className="text-center md:text-left">
-          &copy; 2026 {storeName || "Pink Farm"}. Developed by{" "}
-          <a
-            href="https://thecodeforge.vercel.app/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="font-semibold text-brand-champagne hover:text-brand-pink hover:underline underline-offset-4 transition-colors"
-          >
-            CodeForgers
-          </a>
-          . All rights reserved.
+          &copy; 2026 {storeName || "Pink Farm"}. All rights reserved.
         </p>
         <div className="mt-4 md:mt-0 flex gap-4">
           <span>Secure checkout with UPI, Cards &amp; NetBanking</span>
